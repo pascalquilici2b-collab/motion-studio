@@ -1,0 +1,50 @@
+// MCP stdio bridge. No arbitrary command execution; the app owns validation.
+const fs=require('node:fs'),path=require('node:path'),readline=require('node:readline');
+const home=process.env.MOTION_TEST_HOME||path.join(process.env.APPDATA||path.join(require('node:os').homedir(),'.config'),'Motion Studio');
+const definitions=[
+ ["studio_timing","Lire l’horloge du montage en images et la grille des temps.","timing",{}],
+ ["studio_film_contract","Lire le contrat renderAt, les bibliothèques locales et les paramètres du film.","render-contract",{"settings":{"type":"object"}}],
+ ["studio_create_film","Créer une source HTML immuable avec partition facultative, sans modifier le montage.","production-create",{"revision":{"type":"integer"},"html":{"type":"string"},"name":{"type":"string"},"settings":{"type":"object"},"score":{"type":"array","items":{"type":"object"}}}],
+ ["studio_films","Lister les films et leurs contrôles.","production-list",{}],
+ ["studio_film_source","Relire le HTML et l’horloge pour produire une révision.","production-source",{"id":{"type":"string"}}],
+ ["studio_render_film","Rendre le film image par image puis analyser le résultat.","production-render",{"id":{"type":"string"}}],
+ ["studio_film_status","Suivre le rendu libre. done signifie fichier rendu ; lire report.checks pour les défauts.","production-job",{}],
+ ["studio_cancel_film","Annuler le rendu libre.","production-cancel",{}],
+ ["studio_add_film","Ajouter le film rendu comme nouveau plan, sans retirer le montage actuel.","production-import",{"id":{"type":"string"},"revision":{"type":"integer"}}],
+ ["studio_check_export","Analyser un dernier export, un film ou un média. Attendre studio_work_status.","quality-run",{"productionId":{"type":"string"},"mediaId":{"type":"string"},"loop":{"type":"boolean"},"expectedStill":{"type":"array","items":{"type":"object"}}}],
+ ["studio_quality_report","Lire le dernier rapport complet.","quality-report",{}],
+ ["studio_delivery","Exporter MP4 normalisé ou GIF du dernier export, ou d’un film indiqué.","delivery",{"format":{"type":"string","enum":["mp4","gif"]},"productionId":{"type":"string"},"normalizeAudio":{"type":"boolean"}}],
+ ["studio_work_status","Suivre analyse, livraison ou traitement image.","work-job",{}],
+ ["studio_cancel_work","Annuler analyse, livraison ou traitement.","work-cancel",{}],
+ ["studio_process_image","Détourer une image, agrandir une image ×4 ou une vidéo ×2 avec conservation du son, puis ajouter le résultat à la bibliothèque.","process-media",{"id":{"type":"string"},"kind":{"type":"string","enum":["remove-background","upscale"]},"revision":{"type":"integer"}}],
+ ["studio_doctor","Vérifier exécutables et services locaux, sans les démarrer.","doctor",{}],
+ ['studio_get_project','Lire le projet courant et sa révision.','get',{}],
+ ['studio_plan','Choisir les compétences utiles à un brief.','plan',{text:{type:'string'}}],
+ ['studio_project_schema','Lire le contrat actuel du montage et un exemple de projet valide.','schema',{}],
+ ['studio_catalog','Lister les compétences unifiées.','catalog',{}],
+ ['studio_read_skill','Charger une seule compétence nécessaire.','skill',{id:{type:'string'}}],
+ ['studio_update_project','Remplacer le projet éditable. Fournir la révision lue pour protéger les changements utilisateur.','save',{project:{type:'object'},revision:{type:'integer'}}],
+ ['studio_render','Exporter le projet en MP4 dans le dossier des exports.','render',{}],
+ ['studio_media','Lister les médias locaux disponibles, leurs identifiants et leurs caractéristiques.','media-list',{}],
+ ['studio_import_media','Importer des vidéos, images ou sons locaux. Retourne une tâche ; vérifier studio_import_status.','media-import',{paths:{type:'array',items:{type:'string'},minItems:1,maxItems:100}}],
+ ['studio_import_status','Lire l’avancement et les erreurs du dernier import.','media-job',{}],
+ ['studio_cancel_import','Annuler l’import en cours.','media-cancel',{}],
+ ['studio_media_info','Lire les caractéristiques et chemins locaux d’un média pour analyse.','media-info',{id:{type:'string'}}],
+ ['studio_media_frames','Extraire jusqu’à 12 images d’une vidéo à des instants en secondes pour la comprendre.','media-frames',{id:{type:'string'},times:{type:'array',items:{type:'number'},minItems:1,maxItems:12}}],
+ ['studio_media_scene','Préparer un plan éditable à partir d’un média, sans encore modifier le projet.','media-scene',{id:{type:'string'}}],
+ ['studio_cancel_render','Annuler le rendu en cours.','cancel',{}],
+ ['studio_tools','Vérifier les composants installés.','tools',{}]
+];
+async function call(name,data){const cfg=JSON.parse(fs.readFileSync(path.join(home,'bridge.json'),'utf8'));const r=await fetch(`http://127.0.0.1:${cfg.port}/call`,{method:'POST',headers:{Authorization:'Bearer '+cfg.token,'Content-Type':'application/json'},body:JSON.stringify({name,data}),signal:AbortSignal.timeout(30000)});const b=await r.json();if(!r.ok)throw Error(b.error);return b.result}
+async function processMessage(m){
+ if(m.id===undefined)return;
+ let result;try{
+ if(m.method==='initialize')result={protocolVersion:m.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'motion-studio',version:'0.4.0'},instructions:'Commencer par studio_get_project. Respecter modules et moduleOverrides. Lister les médias avec studio_media ; analyser leurs images avec studio_media_frames. Charger uniquement les compétences sélectionnées via studio_read_skill. Mettre à jour ce projet commun ; ne pas créer un studio parallèle.'};
+ else if(m.method==='ping')result={};
+ else if(m.method==='tools/list')result={tools:definitions.map(([name,description,action,properties])=>({name,description,inputSchema:{type:'object',properties,required:action==='quality-run'?[]:action==='delivery'?['format']:Object.keys(properties),additionalProperties:false}}))};
+ else if(m.method==='tools/call'){const entry=definitions.find(d=>d[0]===m.params.name);if(!entry)throw Error('Outil inconnu');try{const data=await call(entry[2],m.params.arguments||{});result={content:[{type:'text',text:JSON.stringify(data)}]}}catch(e){result={isError:true,content:[{type:'text',text:'Ouvrir Motion Studio si nécessaire. '+e.message}]}}}
+ else{process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-32601,message:'Method not found'}})+'\n');return}
+ process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\n');
+ }catch(e){process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-32603,message:e.message}})+'\n')}
+}
+readline.createInterface({input:process.stdin}).on('line',line=>{try{processMessage(JSON.parse(line))}catch{}});

@@ -1,0 +1,28 @@
+{
+  "testedOn": "2026-11-30",
+  "fixtureCount": 12,
+  "totalMediaBytes": 314907,
+  "tools": {
+    "ffmpeg": "ffmpeg version 9.1-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers",
+    "ffprobe": "ffprobe version 9.1-full_build-www.gyan.dev Copyright (c) 2007-2026 the FFmpeg developers",
+    "compatFfmpeg": "ffmpeg version 6.1.1-essentials_build-www.gyan.dev Copyright (c) 2000-2023 the FFmpeg developers"
+  },
+  "checks": {
+    "probeAndFullPrimaryDecode": "12/12 passed",
+    "bundledFfmpegDecode": "11/12 passed; HEIC container unsupported by FFmpeg 6.1.1",
+    "repeatGenerationHashes": "12/12 byte-identical with the same FFmpeg 9.1 toolchain",
+    "spacesAndUnicodeInOutputDirectory": "passed",
+    "nonemptyDirectoryRefusedAndPreserved": "passed",
+    "explicitOutputDirectoryRequired": "passed",
+    "missingBinaryFailsBeforeOutputCreation": "passed",
+    "cliVerifyIsReadOnly": "passed",
+    "corruptMediaRejectedBySha256": "passed",
+    "temporaryReplicaRemoved": "passed"
+  },
+  "limitations": [
+    "FFmpeg 9.1 default HEIC crop displays 450x460; upstream libheif expects 451x461.",
+    "FFmpeg 6.1.1 cannot demux this genuine HEIC (moov atom not found).",
+    "Application, Chromium/Electron import/playback/export, build and installations not run.",
+    "No runtime heic-convert/libheif-js test; only the existing FFmpeg binaries were used."
+  ]
+}

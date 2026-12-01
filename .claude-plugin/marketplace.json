@@ -1,0 +1,14 @@
+{
+  "name": "cdinnov-motion",
+  "owner": {
+    "name": "CDINNOV"
+  },
+  "plugins": [
+    {
+      "name": "motion-studio",
+      "source": "./plugin",
+      "description": "Un atelier et une bibliothèque commune de motion design",
+      "version": "0.4.0"
+    }
+  ]
+}

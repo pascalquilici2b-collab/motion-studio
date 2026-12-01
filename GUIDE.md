@@ -1,0 +1,58 @@
+# Motion Studio 0.4
+
+## Démarrer
+Installer Motion-Studio-0.4.0-Setup.exe sur Windows x64. L’application inclut les moteurs de lecture, conversion, HEIC et export ; aucun FFmpeg système n’est requis. Ouvrir Motion Studio depuis le bureau.
+
+## Importer et monter
+Importer sélectionne plusieurs vidéos, images ou sons. Le glisser-déposer fonctionne également. Les fichiers originaux sont copiés dans la bibliothèque locale. L’import montre sa progression et peut être annulé. Un lot contenant un fichier illisible conserve les autres imports réussis.
+
+Le bouton + d’un média l’insère au montage. Les plans se déplacent par glisser-déposer ou avec Avant/Après. Scinder coupe à la tête de lecture. Entrée, Sortie et Vitesse règlent le segment utilisé sans modifier le fichier original. Images et plans de titre ont une durée libre. Le zoom de la timeline permet de travailler précisément. Les flèches parcourent les images et Espace lance/arrête la lecture lorsque le curseur n’est pas dans un champ.
+
+## Image et motion design
+Chaque clip peut recevoir un titre et une légende. Image règle cadrage, zoom, position, rotation, opacité, luminosité, contraste et saturation. Mouvement ajoute un déplacement ou zoom animé et un fondu au fond. Calque ajoute un texte, une forme ou une image de la bibliothèque avec sa position, sa durée et son animation. Les plans de titre conservent les trois styles Éditorial, Papier et Orbites.
+
+## Son
+Le son d’origine d’un clip peut être réglé ou coupé. Un média audio ajoute une piste indépendante à la tête de lecture. Position, Entrée, Sortie, Vitesse, Volume et fondus restent réglables. Le film dure aussi longtemps que la séquence de plans ; les pistes dépassant sa fin sont coupées à l’export.
+
+## Créer avec les assistants
+Décrire le projet dans Demande : les compétences sont présélectionnées. Cocher/décocher librement ; Ajouter ouvre le catalogue. Le recalcul rétablit les choix automatiques. Les informations sont dans les boutons i. Importer une compétence charge un dossier contenant SKILL.md et ses références ; elle est stockée hors de l’application et survit aux mises à jour. Ses scripts ne sont pas exécutés automatiquement.
+
+Créer utilise l’assistant sélectionné : Claude Code avec Opus 5.5 explicite, ou Codex CLI avec le modèle par défaut du CLI. Auto choisit le film libre pour une demande d’animation sans médias ; Montage et Film libre restent sélectionnables. Essai utilise un effort medium, Final un effort high. Il lit les compétences sélectionnées et les miniatures, puis renvoie un montage structuré contrôlé par l’app. Les comptes et quotas restent personnels. Une erreur, un quota atteint ou une modification concurrente conserve le projet en cours. Le panneau Opérations suit la création et permet l’annulation. Le film libre crée une source HTML, la rend et ajoute le résultat comme nouveau plan ; les plans existants restent présents.
+
+Assistant > Configurer le dossier relie le même projet à Claude Code et Codex par le plugin Motion Studio. Chaque personne connecte son propre compte. Le site web ChatGPT n’accède pas directement au programme local ; utiliser Codex ou un client compatible avec les connecteurs MCP locaux. Les assistants peuvent analyser les images des clips, importer des rendus externes et modifier le montage partagé.
+
+## Partager et retrouver
+Les changements sont sauvegardés automatiquement et Historique conserve les versions précédentes. Partager crée un .motionpack avec le montage, les originaux et les fichiers de lecture. Ouvrir le charge sur un autre ordinateur sans dépendre des chemins d’origine. Les anciens fichiers .motion version 1 sont migrés. Les conflits sont refusés et le brouillon conservé avant rechargement.
+
+## Exporter
+Choisir le format (16:9, 9:16, carré), la résolution (720p, 1080p, 4K) et 24/25/30/50/60 images/s. Exporter crée une vidéo MP4 H.264 avec son AAC quand le montage contient du son. Le rendu utilise les mêmes mouvements et réglages que l’aperçu et attend le décodage de chaque image. L’opération peut être annulée.
+
+## Formats
+Vérifiés avec des fichiers réels : MP4 H.264/AAC, MOV HEVC avec rotation, WebM VP9/Opus, AVI MPEG-4/PCM, WAV, MP3, PNG, JPEG, WebP, TIFF, GIF animé et HEIC. Les images HEIC/HEIF passent par libheif. Les vidéos HDR reconnues sont converties en SDR pour le montage.
+
+Le sélecteur accepte aussi M4V, MKV, MTS, M2TS, TS, MPEG/MPG, WMV, FLV, 3GP, MXF, OGV, BMP, AVIF, M4A, AAC, AIFF/AIF, FLAC, OGG, OPUS et WMA. La lecture dépend du codec contenu dans le fichier ; l’extension ne garantit pas à elle seule sa compatibilité. Les formats non décodables produisent une erreur explicite. Une photo HEIC est importée comme image fixe ; la vidéo d’une Live Photo peut être importée séparément.
+
+Les proxies vidéo sont normalisés en H.264 SDR, jusqu’à 3840 pixels sur le grand côté. Les originaux restent inclus et intacts. Limites actuelles : 500 plans, 100 pistes audio, 500 calques, 4 heures de montage, 100 fichiers par import. Les calques vidéo imbriqués et l’édition universelle du code externe ne sont pas encore des fonctions de cette version.
+
+## Outils complémentaires
+Atelier permet d’ouvrir ou d’installer Blender avec son connecteur, ComfyUI, Excalidraw et Open Design. Les installations préparent les composants manquants depuis leurs éditeurs, avec accès Internet et plusieurs Go libres. Les modèles ComfyUI restent à ajouter. Ces logiciels s’ouvrent séparément. Après une nouvelle installation, relancer Configurer le dossier pour ajouter les connecteurs disponibles.
+
+Les données et médias se trouvent dans %APPDATA%/Motion Studio ; les exports des assistants dans exports. L’installateur est non signé. Tester le déploiement sur le poste d’un collègue avant diffusion générale ; les comptes ne sont jamais inclus.
+
+Les compétences personnelles ajoutées après installation restent locales : les importer également sur le poste du collègue. Le partage .motionpack inclut le montage et les médias, pas les comptes ni ces compétences.
+
+## Films libres et contrôles
+Films conserve chaque source HTML et son timing.json. Rendre refait les images ; Ajouter insère le résultat à la fin du montage. Sources ouvre le dossier du film. Pour modifier un film ajouté, décrire la modification et choisir Film libre : l’assistant reçoit sa source précédente. La dernière source ajoutée et sa partition suivent le .motionpack ; les autres versions restent dans le dossier local productions.
+
+Les réglages de Production fixent durée, BPM, boucle, ressort et largeur minimale du sujet. Three.js r187, GSAP 3.15.1 et Lottie 5.13 sont disponibles localement. Les scènes générées sont isolées : pas d’accès aux fichiers arbitraires ni au réseau. Elles accèdent aux seuls médias de leur projet. Le son synthétisé provient de la partition ; du WebAudio joué dans un HTML ne serait pas enregistré. Les pistes audio du montage restent réglables après ajout du film.
+
+Le rendu vérifie qu’une même image est identique lorsqu’on la demande directement. Il contrôle ensuite le MP4 : nombre d’images, durée, mouvement, gels, raccord si boucle, planche d’images, volume et crête après encodage. La largeur du personnage est mesurée pour les éléments DOM marqués data-hero ou via la fonction measureAt fournie par le film ; les mesures instrumentées sont identifiées. Une mesure absente n’est jamais présentée comme réussie. Regarder la vidéo complète reste nécessaire pour juger cadrage, récit et son.
+
+Exporter > MP4 crée le montage courant. Contrôler le dernier export analyse ce fichier. MP4 · son normalisé rend le montage courant puis mesure le fichier AAC final. GIF utilise également le montage courant ; un film trop long ou trop lourd est refusé avec les limites constatées, sans le couper.
+
+Détourer et Agrandir ×4 sont accessibles sur les images de la bibliothèque, via le bouton de traitement. Les moteurs correspondants s’installent dans Atelier. La génération ComfyUI demande un modèle choisi séparément. Remotion et HyperFrames utilisent leurs outils externes ; les guides du catalogue ne signifient pas que chaque service est démarré.
+
+L’installateur interactif propose « Installer les outils de l’atelier » : il vérifie les composants présents et télécharge les manquants. Une mise à jour silencieuse conserve les installations existantes. Dans Films, « Reprendre la source du projet » recrée une version locale à partir d’un projet partagé.
+
+## Agrandir un clip
+Le bouton de traitement d’une vidéo propose Agrandir ×2. Il crée un nouveau média, conserve le son et l’original, et suit la cadence du projet. La source de lecture doit mesurer au plus 1 920 pixels sur son grand côté ; la sortie atteint au plus 3 840 pixels. Le calcul image par image peut être long et peut produire du scintillement. La progression et l’annulation restent accessibles. Les limites détaillées figurent dans VIDEO-PROCESS.md.

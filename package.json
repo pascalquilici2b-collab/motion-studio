@@ -1,0 +1,98 @@
+{
+  "name": "motion-studio",
+  "productName": "Motion Studio",
+  "version": "0.4.0",
+  "description": "Atelier local de motion design et bibliothèque unifiée de compétences",
+  "author": "CDINNOV",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test --test-concurrency=1 tests/*.test.cjs",
+    "dist": "electron-builder --win nsis --x64",
+    "test:ui": "node tests/editor-media.e2e.cjs && node tests/ui-workflows.e2e.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "lucide-static": "1.84.0",
+    "playwright": "1.65.1"
+  },
+  "dependencies": {
+    "@ffprobe-installer/win32-x64": "5.1.0",
+    "ffmpeg-static": "5.3.0",
+    "heic-convert": "2.1.0",
+    "yauzl": "3.4.0",
+    "yazl": "3.3.1"
+  },
+  "build": {
+    "appId": "com.cdinnov.motionstudio",
+    "productName": "Motion Studio",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "core.cjs",
+      "preload.cjs",
+      "ui/**",
+      "assets/**",
+      "package.json",
+      "media.cjs",
+      "heic-worker.cjs",
+      "archive.cjs",
+      "audio-render.cjs",
+      "assistant.cjs",
+      "catalog.cjs",
+      "studio-services.cjs",
+      "production.cjs",
+      "production-template.cjs",
+      "timing.cjs",
+      "quality.cjs",
+      "delivery.cjs",
+      "toolbox.cjs",
+      "tool-actions.cjs",
+      "vendor/**",
+      "assistant-providers.cjs",
+      "synth-worker.cjs",
+      "video-process.cjs"
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**",
+      "node_modules/@ffprobe-installer/win32-x64/**",
+      "node_modules/libheif-js/**"
+    ],
+    "extraResources": [
+      "bridge.cjs",
+      "provision.ps1",
+      "connect-assistants.ps1",
+      "launch-tools.ps1",
+      {
+        "from": ".claude-plugin/marketplace.json",
+        "to": ".claude-plugin/marketplace.json"
+      },
+      "plugin",
+      "optional",
+      "GUIDE.md",
+      "THIRD-PARTY-NOTICES.md",
+      "PROJECT-SCHEMA.md",
+      "QA-PLAYBOOK.md",
+      "TOOLBOX-0.4.md",
+      "VIDEO-PROCESS.md"
+    ],
+    "win": {
+      "target": "nsis",
+      "artifactName": "Motion-Studio-${version}-Setup.${ext}",
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Motion Studio",
+      "runAfterFinish": false,
+      "include": "installer.nsh"
+    }
+  }
+}

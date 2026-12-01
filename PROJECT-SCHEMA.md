@@ -1,0 +1,28 @@
+# Projet Motion Studio v2
+
+Le projet partagé est JSON. Lire la révision avant toute mutation ; l’envoyer comme expected revision. Les tâches longues utilisent un instantané et ne remplacent pas les modifications concurrentes.
+
+## Temps et médias
+Les durées et positions sont en secondes. Les plans sont alignés sur les images du projet. La sortie source est dérivée : in + duration × speed. Ne pas stocker un second champ out. Les scènes se suivent dans l’ordre du tableau ; leurs positions sont la somme des durées précédentes. Les pistes et calques possèdent start. La durée finale est celle des plans.
+
+Chaque média est identifié par le SHA-256 de son original. Le registre contient le type, la durée, les dimensions normalisées et les chemins internes. Un projet ne stocke que les identifiants dans media et les références sourceId. Les originaux sont copiés ; le montage est non destructif. Les proxies vidéo vont jusqu’à 3840 pixels sur le grand côté. Les formats protégés ou non décodables échouent explicitement.
+
+## Champs
+- version:2, revision entier, name, format 16:9 / 9:16 / 1:1, resolution 720 / 1080 / 2160, fps 24 / 25 / 30 / 50 / 60, accent/background hex.
+- brief, modules, moduleOverrides : choix automatiques et exceptions manuelles. Ne pas réactiver une compétence retirée manuellement.
+- scenes : id, kind title/media, sourceId si média, style editorial/paper/orbit/media, title/subtitle, duration, in, speed.
+- transform : fit cover/contain, x/y en pourcentage, scale, rotation degrés, opacity, brightness, contrast, saturation.
+- text : position bottom-left/bottom-center/center/top-left, size fraction du petit côté, color, animation none/fade/rise/type, box.
+- motion : none/zoom-in/zoom-out/pan-left/pan-right ; transition cut/fade (fondu au fond).
+- son du plan : volume 0–4, muted, fadeIn/fadeOut.
+- audio : id, sourceId, start, in, duration, speed, volume, muted, fadeIn/fadeOut.
+- layers : id, type text/image/shape, start, duration, x/y en pourcentage, size fraction, opacity, animation none/fade/rise/pop/type. Textes : text/color/box ; images : sourceId ; formes : shape rectangle/circle, color.
+
+## Organisation
+core.cjs valide et migre. media.cjs convertit et enregistre. composition.js dessine une image de façon déterministe, media-player.js gère les décodeurs. audio-render.cjs applique le même temps au mix final. archive.cjs gère les projets transportables. catalog.cjs ajoute les compétences locales sans exécuter leurs scripts. assistant.cjs utilise Claude Code avec Opus 5.5, lecture seule et sortie structurée. main.cjs expose les actions validées via IPC/MCP.
+
+Pour ajouter un moteur visuel : créer un module de composition avec une fonction du temps, l’intégrer à composition.js et à la validation core.cjs, puis tester la correspondance aperçu/export. Les rendus d’outils externes (Blender, Remotion, HyperFrames) peuvent être importés comme clips via le pont. Les compétences ajoutées par l’utilisateur résident hors du paquet logiciel et survivent aux mises à jour.
+
+## Production 0.4
+production : seconds 0.5–180, bpm 20–400, loop booléen, damping 0.05–3, omega 1–100 rad/s, soundOffsetFrames entier −30–30 (0 par défaut), heroMinWidth 0–1920 pixels à 1080p. timing.json est dérivé du projet ; les événements sont exprimés en images.
+productionDocument transporte le HTML, les réglages et la partition du dernier film ajouté ; il n’est pas exécuté lors de l’ouverture du projet. productionSource identifie une source locale et peut être absent sur un autre ordinateur. Le rendu HTML utilise ses propres dimensions, ressources locales et renderAt(t) déterministe. Une nouvelle source crée une version distincte.

@@ -1,0 +1,1 @@
+Option choisie par l’utilisateur. Produire et mixer le son dans un moteur externe (Remotion/HyperFrames/Blender). L’éditeur 0.1 ne contient pas de piste audio. Ne pas dire qu’un son a été ajouté au projet intégré ; livrer un rendu externe et son projet source.

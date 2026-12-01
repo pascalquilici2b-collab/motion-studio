@@ -1,0 +1,1 @@
+Lire le brief et le projet partagé. Définir le sujet, le format, la durée et une intention visuelle. Respecter les textes et la marque fournis. Ne pas ajouter de slogans. Charger une seule compétence de moteur, puis les options cochées. Les chiffres sont des choix artistiques à adapter, pas des lois universelles.

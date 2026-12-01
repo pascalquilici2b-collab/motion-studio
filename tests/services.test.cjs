@@ -1,0 +1,558 @@
+'use strict';
+
+// Execute the actual services, main IPC handlers, validation and timing in a VM.
+// Every filesystem write is in memory. Electron, encoders, imports, assistants,
+// sockets and native dialogs are controlled doubles. No accounts or subprocesses.
+// Regressions are ordinary failing assertions, never skipped/todo or text checks.
+const {test, before} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+const {EventEmitter, once} = require('node:events');
+const {Readable} = require('node:stream');
+const base = path.resolve(__dirname, '..');
+const sources = Object.fromEntries(['main.cjs', 'studio-services.cjs', 'core.cjs', 'timing.cjs', 'delivery.cjs', 'production.cjs'].map(name => [name, fs.readFileSync(path.join(base, name), 'utf8')]));
+const VIDEO = 'a'.repeat(64), IMAGE = 'b'.repeat(64), IMPORTED = 'c'.repeat(64), OTHER = 'd'.repeat(64);
+const FILM = '11111111-1111-4111-8111-111111111111';
+const clone = value => structuredClone(value);
+const tick = () => new Promise(resolve => setImmediate(resolve));
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((a, b) => { resolve = a; reject = b; });
+  return {promise, resolve, reject};
+}
+async function until(predicate) {
+  for (let i = 0; i < 50; i++) { if (predicate()) return; await tick(); }
+  throw Error('Controlled asynchronous barrier was not reached');
+}
+function capture(promise) { return promise.then(value => ({value}), error => ({error})); }
+
+function memoryFs() {
+  const files = new Map(), dirs = new Set(), operations = [];
+  const key = name => path.resolve(String(name));
+  const error = (code, name) => Object.assign(Error(`${code}: ${name}`), {code});
+  const api = {
+    files, dirs, operations,
+    mkdirSync(name) {
+      let dir = key(name);
+      while (!dirs.has(dir)) { dirs.add(dir); const parent = path.dirname(dir); if (parent === dir) break; dir = parent; }
+    },
+    existsSync: name => files.has(key(name)) || dirs.has(key(name)),
+    writeFileSync(name, data) {
+      name = key(name); if (!dirs.has(path.dirname(name))) throw error('ENOENT', name);
+      if (dirs.has(name)) throw error('EISDIR', name);
+      operations.push(['write', name]); files.set(name, Buffer.isBuffer(data) ? Buffer.from(data) : Buffer.from(String(data)));
+    },
+    readFileSync(name, encoding) {
+      name = key(name); if (!files.has(name)) throw error('ENOENT', name);
+      const b = Buffer.from(files.get(name)); return encoding ? b.toString(typeof encoding === 'string' ? encoding : encoding.encoding) : b;
+    },
+    unlinkSync(name) { name = key(name); if (!files.delete(name)) throw error('ENOENT', name); operations.push(['unlink', name]); },
+    renameSync(from, to) {
+      from = key(from); to = key(to); if (!files.has(from)) throw error('ENOENT', from);
+      if (dirs.has(to)) throw error('EISDIR', to);
+      files.set(to, files.get(from)); files.delete(from); operations.push(['rename', from, to]);
+    },
+    copyFileSync(from, to) { api.writeFileSync(to, api.readFileSync(from)); },
+    statSync(name) {
+      name = key(name); if (!api.existsSync(name)) throw error('ENOENT', name);
+      return {size: files.get(name)?.length || 0, isFile: () => files.has(name), isDirectory: () => dirs.has(name), isSymbolicLink: () => false};
+    },
+    lstatSync(name) { return api.statSync(name); },
+    realpathSync: Object.assign(name => key(name), {native: name => key(name)}),
+    readdirSync(name) {
+      name = key(name); if (!dirs.has(name)) throw error('ENOENT', name);
+      return [...new Set([...files.keys(), ...dirs].filter(f => f !== name && path.dirname(f) === name).map(f => path.basename(f)))];
+    }
+  };
+  api.promises = Object.fromEntries(['mkdir', 'readFile', 'writeFile', 'unlink', 'rename', 'copyFile', 'stat', 'lstat', 'readdir'].map(name => [name, async (...args) => api[name + 'Sync'](...args)]));
+  api.promises.mkdtemp = async prefix => { const dir = prefix + crypto.randomUUID(); api.mkdirSync(dir); return dir; };
+  api.promises.link = async (from, to) => { if (api.existsSync(to)) throw error('EEXIST', to); api.copyFileSync(from, to); };
+  api.promises.rm = async name => {
+    name = key(name);
+    for (const f of [...files.keys()]) if (f === name || f.startsWith(name + path.sep)) files.delete(f);
+    for (const d of [...dirs]) if (d === name || d.startsWith(name + path.sep)) dirs.delete(d);
+  };
+  return api;
+}
+
+async function harness({realDelivery = false, failRenderLoad = false, holdRender = false} = {}) {
+  const disk = memoryFs(), root = path.resolve('C:/motion-qa-virtual/studio');
+  const h = {disk, root, events: [], qualityCalls: [], deliveryCalls: [], processCalls: [], videoCalls: [], spawnCalls: [], opened: [], revealed: [], dialogs: [], renders: [], assistantCalls: [], renderGate: deferred()};
+  const seed = (name, data) => { disk.mkdirSync(path.dirname(name)); disk.writeFileSync(name, data); return name; };
+  h.seed = seed;
+  h.lastFile = seed(path.join(root, 'exports', 'last.mp4'), 'LAST EXPORT');
+  const preview = id => path.join(root, 'media', id, id === IMAGE ? 'image.png' : 'video.mp4');
+  for (const id of [VIDEO, IMAGE, IMPORTED, OTHER]) seed(preview(id), 'MEDIA ' + id);
+  const assets = new Map([VIDEO, IMAGE, IMPORTED, OTHER].map(id => [id, {id, name: id === IMAGE ? 'Image' : 'Video', kind: id === IMAGE ? 'image' : 'video', duration: id === IMAGE ? 0 : 2, width: 160, height: 90, fps: 24, audio: null}]));
+  class MediaStore {
+    constructor(_root, notify) { this.root = path.join(root, 'media'); this.notify = notify; this.job = null; this.imports = []; this.cancelCount = 0; h.store = this; }
+    get(id) { if (!assets.has(id)) throw Error('Média inconnu'); return assets.get(id); }
+    list() { return [...assets.values()]; }
+    public(asset) { return clone(asset); }
+    file(id, kind = 'preview') { this.get(id); if (!['preview', 'original', 'audio'].includes(kind)) throw Error('Type média inconnu'); return preview(id); }
+    import(paths) {
+      if (this.job?.state === 'running') throw Error('Un import est déjà en cours');
+      if (this.throwImport) throw this.throwImport;
+      const job = this.job = {id: crypto.randomUUID(), state: 'running', completed: [], errors: []};
+      const gate = deferred(); this.imports.push({paths: [...paths], job, gate});
+      this.promise = gate.promise.then(result => { Object.assign(job, result); this.notify({type: 'media-import', job}); return job; });
+      this.notify({type: 'media-import', job}); return job;
+    }
+    cancel() { this.cancelCount++; if (this.job?.state === 'running') this.job.aborted = true; }
+    async complete({state, completed = [IMPORTED], errors = []} = {}) {
+      const entry = this.imports.at(-1);
+      entry.gate.resolve({state: state || (entry.job.aborted ? 'cancelled' : 'done'), completed, errors});
+      await this.promise;
+    }
+  }
+  class Production {
+    constructor() {
+      this.job = null; this.cancelCount = 0; this.creates = [];
+      const folder = path.join(root, 'productions', FILM), output = seed(path.join(folder, 'film.mp4'), 'FILM');
+      this.films = new Map([[FILM, {id: FILM, name: 'Film', state: 'rendered', folder, output, timing: {duration: 2, loop: true}, score: [], qualityFolder: 'quality-1'}]]);
+      h.production = this;
+    }
+    get(id) { if (!this.films.has(id)) throw Error('Film inconnu'); return this.films.get(id); }
+    source(id) { return {...this.get(id), html: '<html><script>window.renderAt=t=>{};</script></html>'}; }
+    list() { return [...this.films.values()]; }
+    contract(project, settings) { return {revision: project.revision, settings}; }
+    create(data, project) { this.creates.push({data, project: clone(project)}); return this.get(FILM); }
+    render(id) {
+      this.get(id); if (this.job?.state === 'running') throw Error('Un film est déjà en cours');
+      const job = this.job = {state: 'running', productionId: id}; this.gate = deferred(); h.renders.push(id);
+      this.promise = this.gate.promise.then(result => { Object.assign(job, result); return job; }); return job;
+    }
+    cancel() { this.cancelCount++; this.gate?.resolve({state: 'cancelled'}); }
+  }
+  class AssistantJob {
+    constructor() { this.job = null; h.assistant = this; }
+    run(...args) { h.assistantCalls.push(args); return this.job = {state: 'running'}; }
+    cancel() { this.job = {state: 'cancelled'}; }
+  }
+  class Catalog { constructor() { this.root = path.join(root, 'skills'); } list() { return []; } }
+  const quality = {analyze: async (input, output, options) => {
+    const gate = deferred(); h.qualityCalls.push({input, output, options, gate});
+    return gate.promise;
+  }};
+  const delivery = Object.fromEntries(['finishVideo', 'exportGif'].map(method => [method, async (input, output, options) => {
+    const gate = deferred(); h.deliveryCalls.push({method, input, output, options, gate});
+    return gate.promise;
+  }]));
+  const toolActions = {processMedia: async (kind, input, output, options) => {
+    const gate = deferred(); h.processCalls.push({kind, input, output, options, gate}); await gate.promise; seed(output, 'PROCESSED');
+  }};
+  function spawn(binary, args, options) {
+    if (binary !== 'QA_FFMPEG') throw Error('QA blocked real process: ' + binary);
+    h.spawnCalls.push({binary, args: [...args], options});
+    const child = new EventEmitter(); child.stderr = new EventEmitter(); child.stdout = new EventEmitter(); child.stdin = new EventEmitter();
+    child.stdin.write = () => true;
+    child.stdin.end = () => { seed(args.at(-1), 'ENCODED'); queueMicrotask(() => child.emit('close', 0)); };
+    child.kill = () => { queueMicrotask(() => child.emit('close', 1)); };
+    return child;
+  }
+  const handlers = new Map();
+  class BrowserWindow extends EventEmitter {
+    constructor(options) {
+      super(); this.options = options; this.destroyed = false;
+      this.webContents = new EventEmitter();
+      Object.assign(this.webContents, {send: (_name, value) => h.events.push(clone(value)), setWindowOpenHandler() {}, executeJavaScript: async () => Buffer.from('FRAME').toString('base64')});
+      if (!h.window) h.window = this;
+    }
+    async loadFile(file) {
+      if (path.basename(file) !== 'render.html') return;
+      if (failRenderLoad) throw Error('Simulated renderer load failure');
+      if (holdRender) await h.renderGate.promise;
+    }
+    isDestroyed() { return this.destroyed; }
+    destroy() { this.destroyed = true; }
+    show() {} focus() {} close() {}
+  }
+  const app = new EventEmitter();
+  Object.assign(app, {isPackaged: false, setName() {}, setPath() {}, getPath: name => name === 'userData' ? root : path.join(root, 'appdata'), requestSingleInstanceLock: () => true, quit() {}, whenReady: () => ({then(fn) { h.ready = Promise.resolve().then(fn); return h.ready; }})});
+  const electron = {
+    app, BrowserWindow,
+    ipcMain: {handle: (name, fn) => handlers.set(name, fn)},
+    dialog: {showSaveDialog: async (_win, options) => { h.dialogs.push(options); return h.nextDialog || {canceled: true}; }, showOpenDialog: async () => ({canceled: true}), showMessageBox: async () => ({response: 0})},
+    shell: {openPath: async file => { h.opened.push(file); return ''; }, showItemInFolder: file => h.revealed.push(file)},
+    session: {defaultSession: {setPermissionRequestHandler() {}}}, protocol: {registerSchemesAsPrivileged() {}, handle() {}}
+  };
+  const http = {createServer: handler => {
+    const server = new EventEmitter(); h.httpHandler = handler;
+    Object.assign(server, {listen: (_port, _host, fn) => queueMicrotask(fn), address: () => ({port: 12345}), close() {}}); return server;
+  }};
+  const modules = new Map();
+  const known = {
+    'node:fs': disk, 'node:path': path, 'node:crypto': crypto,
+    'node:events': {EventEmitter, once}, 'node:stream': {Readable}, 'node:http': http,
+    'node:child_process': {spawn}, electron,
+    './media.cjs': {MediaStore, FF: () => 'QA_FFMPEG', extensions: ['mp4', 'png'], probe: async () => { throw Error('Unexpected real delivery probe'); }, run: async () => { throw Error('Unexpected encoder run'); }},
+    './production.cjs': {Production}, './assistant.cjs': {AssistantJob}, './catalog.cjs': {Catalog},
+    './archive.cjs': {}, './audio-render.cjs': {mix: async (_input, output) => seed(output, 'MIXED')},
+    './quality.cjs': quality, './tool-actions.cjs': toolActions,
+    './video-process.cjs': {upscaleVideo: async (input, output, options) => {
+      const gate = deferred(); h.videoCalls.push({input, output, options, gate}); await gate.promise;
+      if (options.signal.aborted) throw Error('Agrandissement vidéo annulé');
+      seed(output, 'UPSCALED VIDEO'); return {output, scale: 2};
+    }},
+    './toolbox.cjs': {list: () => [], doctor: () => ({})}
+  };
+  if (!realDelivery) known['./delivery.cjs'] = delivery;
+  function load(name) {
+    if (Object.hasOwn(known, name)) return known[name];
+    const filename = name.replace(/^\.\//, '');
+    if (!Object.hasOwn(sources, filename)) throw Error('QA blocked unexpected import: ' + name);
+    if (modules.has(filename)) return modules.get(filename).exports;
+    const module = {exports: {}}; modules.set(filename, module);
+    const context = {module, exports: module.exports, require: load, __dirname: base, __filename: path.join(base, filename),
+      Buffer, structuredClone, AbortController, URL, Response, setTimeout, clearTimeout, queueMicrotask,
+      process: {env: {MOTION_TEST_HOME: root}, pid: 123, execPath: 'C:/motion-qa-virtual/node.exe'}};
+    const extra = filename === 'main.cjs' ? '\n;globalThis.qaMain={render,project:()=>project,job:()=>job,studio:()=>studio};' : '';
+    vm.runInNewContext(sources[filename] + extra, context, {filename: path.join(base, filename), timeout: 2000});
+    if (filename === 'main.cjs') h.main = context.qaMain;
+    return module.exports;
+  }
+  const core = load('./core.cjs'); h.core = core;
+  const p = core.initial(); p.revision = 7; p.fps = 24; p.scenes[0].duration = 1 / 24; p.production = {seconds: 2, loop: true}; p.media = [IMAGE];
+  seed(path.join(root, 'project.json'), JSON.stringify(p));
+  h.setLast = (value = {}) => seed(path.join(root, 'last-export.json'), JSON.stringify({state: 'done', output: h.lastFile, revision: 7, ...value}));
+  h.setLast();
+  load('./main.cjs'); await h.ready;
+  h.services = h.main.studio();
+  h.ipc = (name, data = {}, sender = h.window.webContents) => handlers.get('studio')({sender}, name, data);
+  h.project = () => clone(h.main.project());
+  h.edit = async (name = 'Concurrent user edit') => { const p = h.project(); p.name = name; return h.ipc('save', {project: p, revision: p.revision}); };
+  h.completeQuality = async (report = {status: 'review', checks: {}}) => { h.qualityCalls.at(-1).gate.resolve(report); return h.services.promise; };
+  h.completeDelivery = async () => { const call = h.deliveryCalls.at(-1); call.gate.resolve({output: call.output}); return h.services.promise; };
+  h.useRealProductionReader = () => {
+    // Exercise manifest validation itself as well as main's path handling.
+    // No production render is started and no real BrowserWindow is available.
+    const module = {exports: {}};
+    vm.runInNewContext(sources['production.cjs'], {module, exports: module.exports, require: load, Buffer, structuredClone, AbortController, setTimeout, clearTimeout, __dirname: base}, {filename: path.join(base, 'production.cjs'), timeout: 2000});
+    const reader = new module.exports.Production(root, h.store);
+    for (const film of h.production.films.values()) seed(path.join(film.folder, 'manifest.json'), JSON.stringify(film));
+    h.production.get = id => reader.get(id);
+  };
+  return h;
+}
+
+before(t => {
+  for (const name of ['studio-services.cjs', 'main.cjs']) t.diagnostic(`${name} SHA256 ${crypto.createHash('sha256').update(sources[name]).digest('hex')}`);
+});
+
+test('work semaphore rejects concurrent work and permits the next job after completion', async () => {
+  const h = await harness(); await h.ipc('quality-run', {mediaId: VIDEO});
+  await assert.rejects(h.ipc('delivery', {mediaId: VIDEO}), /cours/);
+  await assert.rejects(h.ipc('production-render', {id: FILM}), /cours/);
+  assert.equal(h.deliveryCalls.length, 0); assert.equal(h.renders.length, 0);
+  await h.completeQuality(); await h.ipc('delivery', {mediaId: VIDEO}); await h.completeDelivery();
+  assert.equal(h.services.job.state, 'done');
+});
+
+test('production rendering blocks quality and delivery, and cancellation releases it', async () => {
+  const h = await harness(); await h.ipc('production-render', {id: FILM});
+  await assert.rejects(h.ipc('quality-run', {mediaId: VIDEO}), /cours/);
+  await assert.rejects(h.ipc('delivery', {mediaId: VIDEO}), /cours/);
+  await h.ipc('production-cancel'); await h.production.promise;
+  await h.ipc('quality-run', {mediaId: VIDEO}); await h.completeQuality();
+});
+
+test('main renderer rejects an active service work job', async () => {
+  const h = await harness(); await h.ipc('quality-run', {mediaId: VIDEO});
+  try { await assert.rejects(h.ipc('render'), /cours/); assert.equal(h.spawnCalls.length, 0); }
+  finally { await h.completeQuality(); }
+});
+
+test('service production render also rejects an active main timeline render', async () => {
+  const h = await harness({holdRender: true}); const render = h.main.render(path.join(h.root, 'exports', 'busy.mp4'));
+  try { await assert.rejects(h.ipc('production-render', {id: FILM}), /cours/); }
+  finally { h.renderGate.resolve(); await render; h.production.cancel(); await h.production.promise; }
+});
+
+test('MCP delivery also rejects an active main timeline render', async () => {
+  const h = await harness({holdRender: true}); const output = path.join(h.root, 'exports', 'same.mp4');
+  const render = h.main.render(output);
+  try {
+    await assert.rejects(h.ipc('delivery', {mediaId: VIDEO}), /cours/);
+    assert.equal(h.deliveryCalls.length, 0);
+  } finally { if (h.deliveryCalls.length) await h.completeDelivery(); h.renderGate.resolve(); await render; }
+});
+
+test('importFilm checks the initial revision before importing and preserves its source', async () => {
+  const h = await harness(); await assert.rejects(h.ipc('production-import', {id: FILM, revision: 6}), /changé/);
+  assert.equal(h.store.imports.length, 0); assert.equal(h.project().revision, 7);
+  assert.equal(h.disk.existsSync(h.production.get(FILM).output), true);
+});
+
+test('importFilm rechecks revision after an in-flight import and never overwrites a UI save', async () => {
+  const h = await harness(), importing = capture(h.ipc('production-import', {id: FILM, revision: 7}));
+  assert.equal(h.services.suppressImport, true); await h.edit(); await h.store.complete();
+  const result = await importing; assert.match(result.error?.message || '', /changé/);
+  assert.equal(h.project().revision, 8); assert.equal(h.project().name, 'Concurrent user edit');
+  assert.equal(h.project().scenes.length, 1); assert.equal(h.services.suppressImport, false);
+});
+
+test('successful importFilm adds exactly the owned asset and saves its source at the next revision', async () => {
+  const h = await harness(), importing = h.ipc('production-import', {id: FILM, revision: 7});
+  await h.store.complete(); const saved = await importing;
+  assert.equal(saved.revision, 8); assert.equal(saved.scenes.length, 2);
+  assert.equal(saved.scenes[1].sourceId, IMPORTED); assert.equal(saved.productionSource, FILM);
+  assert.equal(saved.productionDocument.settings.seconds, 2); assert.ok(saved.productionDocument.html.includes('renderAt'));
+  assert.equal(h.services.suppressImport, false);
+});
+
+test('second importFilm cannot unset suppression owned by a pending first import', async () => {
+  const h = await harness(), first = h.ipc('production-import', {id: FILM, revision: 7});
+  try {
+    await assert.rejects(h.ipc('production-import', {id: FILM, revision: 7}), /import.*cours/i);
+    assert.equal(h.services.suppressImport, true); assert.equal(h.store.imports.length, 1);
+  } finally { await h.store.complete(); await first; }
+  assert.equal(h.services.suppressImport, false);
+});
+
+test('importFilm consumes its own completed job if the store advances before its continuation', async () => {
+  const h = await harness(), importing = h.ipc('production-import', {id: FILM, revision: 7});
+  const entry = h.store.imports[0]; Object.assign(entry.job, {state: 'done', completed: [IMPORTED]});
+  h.store.job = {id: 'another-import', state: 'done', completed: [OTHER]};
+  entry.gate.resolve({state: 'done', completed: [IMPORTED]});
+  const p = await importing; assert.equal(p.scenes.at(-1).sourceId, IMPORTED); assert.equal(p.media.includes(OTHER), false);
+});
+
+test('importFilm pre-abort does no import; abort during import cancels owned work and prevents commit', async () => {
+  const h = await harness(), pre = new AbortController(); pre.abort();
+  await assert.rejects(h.services.importFilm(FILM, 7, pre.signal), /annul/); assert.equal(h.store.imports.length, 0);
+  const controller = new AbortController(), importing = capture(h.services.importFilm(FILM, 7, controller.signal));
+  controller.abort(); assert.equal(h.store.cancelCount, 1); await h.store.complete();
+  assert.ok((await importing).error); assert.equal(h.project().revision, 7); assert.equal(h.services.suppressImport, false);
+  assert.equal(h.disk.existsSync(h.production.get(FILM).output), true);
+});
+
+test('importFilm cancellation never cancels another import that replaced the shared store job', async () => {
+  const h = await harness(), controller = new AbortController();
+  const importing = capture(h.services.importFilm(FILM, 7, controller.signal)), entry = h.store.imports[0];
+  h.store.job = {id: 'other-owner', state: 'running', completed: []}; controller.abort();
+  assert.equal(h.store.cancelCount, 0);
+  entry.gate.resolve({state: 'done', completed: [IMPORTED]}); assert.ok((await importing).error);
+  assert.equal(h.project().revision, 7);
+});
+
+test('assistant artifact cancellation during rendering prevents media import and project mutation', async () => {
+  const h = await harness(), controller = new AbortController(), p = h.project();
+  const options = h.services.assistantOptions({mode: 'html'}, p);
+  const running = capture(options.onArtifact({html: '<html>renderAt</html>'}, p, controller.signal));
+  assert.equal(h.production.job.state, 'running'); controller.abort();
+  assert.ok((await running).error); assert.equal(h.store.imports.length, 0); assert.equal(h.project().revision, 7);
+});
+
+test('work cancelled at the completion boundary cannot be reported done', async () => {
+  const h = await harness(), gate = deferred();
+  h.services.start('boundary', async () => { await gate.promise; return {output: 'completed just before cancellation'}; });
+  await h.ipc('work-cancel'); gate.resolve(); await h.services.promise;
+  assert.equal(h.services.job.state, 'cancelled');
+  assert.equal(h.events.filter(e => e.type === 'work').at(-1).job.state, 'cancelled');
+});
+
+test('process-media cancellation during import cancels only its import and never commits', async () => {
+  const h = await harness(); await h.ipc('process-media', {id: IMAGE, kind: 'upscale', revision: 7});
+  h.processCalls[0].gate.resolve(); await until(() => h.store.imports.length === 1);
+  await h.ipc('work-cancel'); await h.store.complete(); await h.services.promise;
+  assert.equal(h.store.cancelCount, 1); assert.equal(h.services.job.state, 'cancelled');
+  assert.equal(h.project().revision, 7); assert.equal(h.services.suppressImport, false);
+});
+
+test('process-media protects concurrent UI edits after conversion and import', async () => {
+  const h = await harness(); await h.ipc('process-media', {id: IMAGE, kind: 'upscale', revision: 7});
+  h.processCalls[0].gate.resolve(); await until(() => h.store.imports.length === 1);
+  await h.edit(); await h.store.complete(); await h.services.promise;
+  assert.equal(h.services.job.state, 'error'); assert.equal(h.project().name, 'Concurrent user edit');
+  assert.equal(h.project().revision, 8); assert.equal(h.project().media.includes(IMPORTED), false); assert.equal(h.services.suppressImport, false);
+});
+
+test('process-media restores import notifications if import throws synchronously', async () => {
+  const h = await harness(); h.store.throwImport = Error('Simulated import startup failure');
+  await h.ipc('process-media', {id: IMAGE, kind: 'upscale', revision: 7});
+  h.processCalls[0].gate.resolve(); await h.services.promise;
+  assert.equal(h.services.job.state, 'error'); assert.equal(h.project().revision, 7);
+  h.store.throwImport = null;
+  const manual = await h.ipc('media-import', {paths: [h.store.file(VIDEO)]}); await h.store.complete();
+  assert.ok(h.events.some(e => e.type === 'media-import' && e.job.id === manual.id), 'A failed processed import muted the subsequent manual import notifications');
+  assert.equal(h.services.suppressImport, false);
+});
+
+for (const selection of ['production', 'media', 'last-export']) test('quality selection uses the explicit ' + selection + ' source and forwards fixed-shot options', async () => {
+  const h = await harness(), expectedStill = [{start: 0, end: 0.5}];
+  const data = selection === 'production' ? {productionId: FILM} : selection === 'media' ? {mediaId: VIDEO} : {};
+  await h.ipc('quality-run', {...data, loop: true, expectedStill});
+  const call = h.qualityCalls[0], expected = selection === 'production' ? h.production.get(FILM).output : selection === 'media' ? h.store.file(VIDEO) : h.lastFile;
+  assert.equal(call.input, expected); assert.equal(call.options.loop, true); assert.deepEqual(clone(call.options.expectedStill), expectedStill);
+  assert.ok(call.options.signal instanceof AbortSignal); assert.equal(path.dirname(call.output), path.join(h.root, 'checks'));
+  const report = {status: 'review', checks: {visualReview: {status: 'not_measured'}}}; await h.completeQuality(report);
+  const saved = await h.ipc('quality-report'); assert.deepEqual(clone(saved.report), report);
+  assert.deepEqual(JSON.parse(h.disk.readFileSync(path.join(h.root, 'last-quality.json'))).report, report);
+});
+
+test('invalid explicit quality selection never falls back to a different completed export', async () => {
+  const h = await harness(); await assert.rejects(h.ipc('quality-run', {productionId: 'missing'}), /inconnu/);
+  assert.equal(h.qualityCalls.length, 0);
+  h.production.get(FILM).state = 'source'; await assert.rejects(h.ipc('quality-run', {productionId: FILM}), /rendu/);
+  assert.equal(h.qualityCalls.length, 0);
+});
+
+test('quality structured progress is converted from a 0..1 fraction to the UI 0..100 scale', async () => {
+  const h = await harness(); await h.ipc('quality-run', {mediaId: VIDEO});
+  try {
+    h.qualityCalls[0].options.onProgress({stage: 'motion', progress: 0.55});
+    assert.ok(Math.abs(h.services.job.progress - 55) < 1e-9, `UI progress should be 55%, got ${h.services.job.progress}`);
+    assert.ok(Math.abs(h.events.filter(e => e.type === 'work').at(-1).job.progress - 55) < 1e-9);
+  } finally { await h.completeQuality(); }
+});
+
+test('MCP quality/delivery reject a stale last export instead of using an older montage', async () => {
+  const h = await harness(); await h.edit();
+  for (const name of ['quality-run', 'delivery']) {
+    const pending = capture(h.ipc(name));
+    // Let an accepted buggy request settle without leaving pending work behind.
+    await tick();
+    if (h.services.job?.state === 'running') {
+      if (name === 'quality-run') await h.completeQuality(); else await h.completeDelivery();
+    }
+    const result = await pending; assert.ok(result.error, `${name} accepted revision 7 while project is revision 8`);
+  }
+  assert.equal(h.qualityCalls.length, 0); assert.equal(h.deliveryCalls.length, 0);
+});
+
+test('explicit media selection remains usable when the last montage export is stale', async () => {
+  const h = await harness(); await h.edit(); await h.ipc('delivery', {mediaId: VIDEO, format: 'gif'});
+  assert.equal(h.deliveryCalls[0].input, h.store.file(VIDEO)); assert.equal(h.deliveryCalls[0].method, 'exportGif');
+  assert.equal(h.deliveryCalls[0].options.fps, 24); await h.completeDelivery();
+});
+
+for (const missing of [false, true]) test('IPC export-delivery renders the current project when last export is ' + (missing ? 'missing' : 'stale'), async () => {
+  const h = await harness(); if (missing) h.disk.unlinkSync(path.join(h.root, 'last-export.json')); else await h.edit();
+  const output = path.resolve('C:/motion-qa-virtual/user/current.gif'); h.nextDialog = {canceled: false, filePath: output};
+  const requested = capture(h.ipc('export-delivery', {format: 'gif'}));
+  await until(() => h.deliveryCalls.length > 0);
+  const call = h.deliveryCalls[0];
+  try {
+    assert.equal(h.spawnCalls.length, 1, 'Current timeline was not rendered before conversion');
+    assert.equal(call.output, output); assert.notEqual(call.input, h.lastFile);
+    assert.equal(h.disk.readFileSync(call.input, 'utf8'), 'MIXED');
+    assert.equal(JSON.parse(h.disk.readFileSync(path.join(h.root, 'last-export.json'))).revision, h.project().revision);
+  } finally { await h.completeDelivery(); await requested; }
+});
+
+test('IPC export-delivery reuses a current completed export without rendering again', async () => {
+  const h = await harness(), output = path.resolve('C:/motion-qa-virtual/user/fresh.gif'); h.nextDialog = {canceled: false, filePath: output};
+  const requested = h.ipc('export-delivery', {format: 'gif'}); await until(() => h.deliveryCalls.length > 0);
+  assert.equal(h.spawnCalls.length, 0); assert.equal(h.deliveryCalls[0].input, h.lastFile);
+  assert.equal(h.deliveryCalls[0].output, output); await h.completeDelivery(); await requested;
+});
+
+test('cancelled output chooser starts no conversion or renderer', async () => {
+  const h = await harness(); assert.equal(await h.ipc('export-delivery', {format: 'gif'}), null);
+  assert.equal(h.deliveryCalls.length, 0); assert.equal(h.spawnCalls.length, 0);
+});
+
+test('MCP data.output cannot redirect automatic delivery outside the export directory', async () => {
+  const h = await harness(); const outside = path.resolve('C:/motion-qa-virtual/user/do-not-touch.mp4');
+  h.seed(outside, 'USER FILE'); await h.ipc('delivery', {mediaId: VIDEO, output: outside});
+  assert.equal(path.dirname(h.deliveryCalls[0].output), path.join(h.root, 'exports'));
+  assert.equal(h.disk.readFileSync(outside, 'utf8'), 'USER FILE'); await h.completeDelivery();
+});
+
+test('service integration with actual delivery path guards preserves existing output and source', async () => {
+  const h = await harness({realDelivery: true});
+  for (const output of [h.lastFile, path.resolve('C:/motion-qa-virtual/user/existing.mp4')]) {
+    h.seed(output, 'USER ORIGINAL'); h.services.deliver({}, output); await h.services.promise;
+    assert.equal(h.services.job.state, 'error'); assert.match(h.services.job.error, /déjà présente/);
+    assert.equal(h.disk.readFileSync(output, 'utf8'), 'USER ORIGINAL');
+  }
+});
+
+test('renderer failure cannot delete pre-existing files with its predictable partial suffixes', async () => {
+  const h = await harness({failRenderLoad: true}), output = path.resolve('C:/motion-qa-virtual/user/output.mp4');
+  const sentinels = [output + '.video.partial.mp4', output + '.partial.mp4'];
+  for (const file of sentinels) h.seed(file, 'PRE-EXISTING USER DATA');
+  const result = await h.main.render(output); assert.equal(result.state, 'error'); assert.equal(h.spawnCalls.length, 0);
+  for (const file of sentinels) assert.equal(h.disk.existsSync(file), true, `Deleted unrelated file: ${file}`);
+});
+
+test('quality-open refuses a production report folder escaping the selected film directory', async () => {
+  const h = await harness(), film = h.production.get(FILM), outside = path.resolve(h.root, '..', 'user-report');
+  film.qualityFolder = path.relative(film.folder, outside); h.seed(path.join(outside, 'report.html'), 'UNRELATED LOCAL HTML');
+  h.useRealProductionReader();
+  const result = await capture(h.ipc('quality-open', {id: FILM}));
+  assert.equal(h.opened.length, 0, 'Unrelated HTML was sent to the OS shell');
+  assert.equal(h.revealed.length, 0); assert.ok(result.error, 'Unsafe report directory must be rejected');
+});
+
+test('a project edit during IPC refresh prevents conversion of the now-stale newly rendered movie', async () => {
+  const h = await harness({holdRender: true}); await h.edit('Edit before refresh');
+  h.nextDialog = {canceled: false, filePath: path.resolve('C:/motion-qa-virtual/user/latest.gif')};
+  const requested = capture(h.ipc('export-delivery', {format: 'gif'}));
+  await until(() => h.main.job()?.state === 'running'); await h.edit('Edit while rendering'); h.renderGate.resolve();
+  const result = await requested;
+  assert.ok(result.error); assert.match(result.error.message, /changé|courant|révision/i);
+  assert.equal(h.deliveryCalls.length, 0); assert.equal(h.project().name, 'Edit while rendering');
+});
+
+test('cancelling an IPC refresh renderer cannot start GIF conversion afterward', async () => {
+  const h = await harness({holdRender: true}); await h.edit();
+  h.nextDialog = {canceled: false, filePath: path.resolve('C:/motion-qa-virtual/user/cancelled.gif')};
+  const requested = capture(h.ipc('export-delivery', {format: 'gif'}));
+  await until(() => h.main.job()?.state === 'running'); await h.ipc('cancel'); h.renderGate.resolve();
+  assert.ok((await requested).error); assert.equal(h.main.job().state, 'cancelled'); assert.equal(h.deliveryCalls.length, 0);
+});
+
+test('process-media cancellation cannot cancel a different store job that replaced its own', async () => {
+  const h = await harness(); await h.ipc('process-media', {id: IMAGE, kind: 'upscale', revision: 7});
+  h.processCalls[0].gate.resolve(); await until(() => h.store.imports.length === 1);
+  const owned = h.store.imports[0]; h.store.job = {id: 'different-owner', state: 'running'};
+  await h.ipc('work-cancel'); assert.equal(h.store.cancelCount, 0);
+  owned.gate.resolve({state: 'done', completed: [IMPORTED]}); await h.services.promise;
+  assert.equal(h.services.job.state, 'cancelled'); assert.equal(h.project().revision, 7);
+  assert.equal(h.services.suppressImport, false);
+});
+
+test('quality-open selects the intended production report instead of the last global check', async () => {
+  const h = await harness(), film = h.production.get(FILM), file = path.join(film.folder, film.qualityFolder, 'report.html');
+  h.seed(file, 'SELECTED FILM REPORT'); h.services.report = {folder: path.join(h.root, 'checks', 'other'), report: {}};
+  await h.ipc('quality-open', {id: FILM}); assert.deepEqual(h.opened, [file]);
+});
+
+test('main IPC rejects an untrusted sender before invoking services or a dialog', async () => {
+  const h = await harness();
+  await assert.rejects(h.ipc('export-delivery', {format: 'gif'}, {}), /Source invalide/);
+  await assert.rejects(h.ipc('production-import', {id: FILM, revision: 7}, {}), /Source invalide/);
+  assert.equal(h.dialogs.length, 0); assert.equal(h.store.imports.length, 0);
+});
+
+test('video upscale routes to upscaleVideo with project fps, cancellation and progress; images keep processMedia', async () => {
+  const h = await harness(); h.store.get(VIDEO).audio='audio.wav'; await h.ipc('process-media', {id: VIDEO, kind: 'upscale', revision: 7});
+  assert.equal(h.videoCalls.length, 1); assert.equal(h.processCalls.length, 0);
+  const call = h.videoCalls[0]; assert.equal(call.input, h.store.file(VIDEO));
+  assert.equal(path.extname(call.output), '.mp4'); assert.equal(path.dirname(call.output), path.join(h.root, 'processed'));
+  assert.equal(call.options.audioInput, h.store.file(VIDEO, 'audio')); assert.equal(call.options.fps, 24); assert.ok(call.options.signal instanceof AbortSignal);
+  call.options.onProgress({stage: 'upscale', progress: 0.5}); assert.equal(h.services.job.progress, 50);
+  call.gate.resolve(); await until(() => h.store.imports.length === 1);
+  assert.deepEqual(h.store.imports[0].paths, [call.output]); await h.store.complete(); await h.services.promise;
+  assert.equal(h.services.job.state, 'done'); assert.ok(h.project().media.includes(IMPORTED));
+  await h.ipc('process-media', {id: IMAGE, kind: 'upscale', revision: 8});
+  assert.equal(h.videoCalls.length, 1); assert.equal(h.processCalls.length, 1);
+  assert.equal(path.extname(h.processCalls[0].output), '.png'); h.processCalls[0].gate.resolve();
+  await until(() => h.store.imports.length === 2); await h.store.complete(); await h.services.promise;
+});
+
+test('video background removal is rejected before either processing engine runs', async () => {
+  const h = await harness(); await assert.rejects(h.ipc('process-media', {id: VIDEO, kind: 'remove-background', revision: 7}), /image fixe|détourage/i);
+  assert.equal(h.videoCalls.length, 0); assert.equal(h.processCalls.length, 0); assert.equal(h.store.imports.length, 0);
+});
+
+test('cancelling video upscale reaches its signal and prevents import or project changes', async () => {
+  const h = await harness(); await h.ipc('process-media', {id: VIDEO, kind: 'upscale', revision: 7});
+  const call = h.videoCalls[0]; await h.ipc('work-cancel'); assert.equal(call.options.signal.aborted, true);
+  call.gate.resolve(); await h.services.promise;
+  assert.equal(h.services.job.state, 'cancelled'); assert.equal(h.store.imports.length, 0); assert.equal(h.project().revision, 7);
+});

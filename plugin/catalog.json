@@ -1,0 +1,732 @@
+[
+  {
+    "id": "gsap-core",
+    "name": "gsap-core",
+    "file": "library/gsap-core/SKILL.md",
+    "source": "https://github.com/greensock/gsap-skills",
+    "version": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "location": "bundled",
+    "displayName": "Animation web",
+    "description": "GSAP · Anime les éléments d’une page avec des courbes de mouvement précises."
+  },
+  {
+    "id": "gsap-frameworks",
+    "name": "gsap-frameworks",
+    "file": "library/gsap-frameworks/SKILL.md",
+    "source": "https://github.com/greensock/gsap-skills",
+    "version": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "location": "bundled",
+    "displayName": "Intégration web",
+    "description": "GSAP · Intègre les animations aux frameworks web."
+  },
+  {
+    "id": "gsap-performance",
+    "name": "gsap-performance",
+    "file": "library/gsap-performance/SKILL.md",
+    "source": "https://github.com/greensock/gsap-skills",
+    "version": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "location": "bundled",
+    "displayName": "Fluidité web",
+    "description": "GSAP · Optimise les performances et la fluidité des animations."
+  },
+  {
+    "id": "gsap-plugins",
+    "name": "gsap-plugins",
+    "file": "library/gsap-plugins/SKILL.md",
+    "source": "https://github.com/greensock/gsap-skills",
+    "version": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "location": "bundled",
+    "displayName": "Effets web",
+    "description": "GSAP · Utilise les extensions adaptées aux effets souhaités."
+  },
+  {
+    "id": "gsap-react",
+    "name": "gsap-react",
+    "file": "library/gsap-react/SKILL.md",
+    "source": "https://github.com/greensock/gsap-skills",
+    "version": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "location": "bundled",
+    "displayName": "Animation React",
+    "description": "GSAP · Organise les animations dans les composants React."
+  },
+  {
+    "id": "gsap-scrolltrigger",
+    "name": "gsap-scrolltrigger",
+    "file": "library/gsap-scrolltrigger/SKILL.md",
+    "source": "https://github.com/greensock/gsap-skills",
+    "version": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "location": "bundled",
+    "displayName": "Défilement animé",
+    "description": "GSAP ScrollTrigger · Déclenche et synchronise les animations au défilement."
+  },
+  {
+    "id": "gsap-timeline",
+    "name": "gsap-timeline",
+    "file": "library/gsap-timeline/SKILL.md",
+    "source": "https://github.com/greensock/gsap-skills",
+    "version": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "location": "bundled",
+    "displayName": "Séquences web",
+    "description": "GSAP · Coordonne les séquences et leurs chevauchements."
+  },
+  {
+    "id": "gsap-utils",
+    "name": "gsap-utils",
+    "file": "library/gsap-utils/SKILL.md",
+    "source": "https://github.com/greensock/gsap-skills",
+    "version": "aed9cfd3277740755f6bfc1155c7aa645403b760",
+    "location": "bundled",
+    "displayName": "Calcul du mouvement",
+    "description": "GSAP · Calcule les décalages, les interpolations et les valeurs d’animation."
+  },
+  {
+    "id": "impeccable",
+    "name": "impeccable",
+    "file": "library/impeccable/SKILL.md",
+    "source": "https://github.com/pbakaus/impeccable",
+    "version": "89dd7ea1627fa5a68fc528212293fa9e46ee8972",
+    "location": "bundled",
+    "displayName": "Finition d’interface",
+    "description": "Impeccable · Améliore la hiérarchie visuelle et les détails d’une interface."
+  },
+  {
+    "id": "motion-design",
+    "name": "motion-design",
+    "file": "library/motion-design/SKILL.md",
+    "source": "https://github.com/LottieFiles/motion-design-skill",
+    "version": "d77a9fc8cb371cab1ba5420df5bfd232cd14c9bb",
+    "location": "bundled",
+    "displayName": "Direction du mouvement",
+    "description": "Motion Design · Prépare une animation lisible, rythmée et cohérente."
+  },
+  {
+    "id": "papercraft",
+    "name": "papercraft",
+    "file": "library/papercraft/SKILL.md",
+    "source": "https://github.com/xikhar/papercraft",
+    "version": "30e9aaff8aa244e2237f3ea8921952dcd2e8cda8",
+    "location": "bundled"
+  },
+  {
+    "id": "remotion-best-practices",
+    "name": "remotion-best-practices",
+    "file": "library/remotion-best-practices/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled"
+  },
+  {
+    "id": "remotion-captions",
+    "name": "remotion-captions",
+    "file": "library/remotion-captions/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled"
+  },
+  {
+    "id": "remotion-create",
+    "name": "remotion-create",
+    "file": "library/remotion-create/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled",
+    "displayName": "Création vidéo",
+    "description": "Remotion · Démarre une composition vidéo."
+  },
+  {
+    "id": "remotion-docs",
+    "name": "remotion-docs",
+    "file": "library/remotion-docs/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled",
+    "displayName": "Documentation vidéo",
+    "description": "Remotion · Consulte la documentation pour les fonctionnalités du projet."
+  },
+  {
+    "id": "remotion-interactivity",
+    "name": "remotion-interactivity",
+    "file": "library/remotion-interactivity/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled",
+    "displayName": "Vidéo interactive",
+    "description": "Remotion · Ajoute des interactions à une composition."
+  },
+  {
+    "id": "remotion-license",
+    "name": "remotion-license",
+    "file": "library/remotion-license/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled",
+    "displayName": "Licence vidéo",
+    "description": "Remotion · Vérifie les conditions d’utilisation adaptées à l’équipe."
+  },
+  {
+    "id": "remotion-maps",
+    "name": "remotion-maps",
+    "file": "library/remotion-maps/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled",
+    "displayName": "Cartes animées",
+    "description": "Remotion · Crée et anime des cartes géographiques."
+  },
+  {
+    "id": "remotion-markup",
+    "name": "remotion-markup",
+    "file": "library/remotion-markup/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled",
+    "displayName": "Mise en page vidéo",
+    "description": "Remotion · Structure le contenu d’une composition."
+  },
+  {
+    "id": "remotion-multimedia",
+    "name": "remotion-multimedia",
+    "file": "library/remotion-multimedia/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled",
+    "displayName": "Médias vidéo",
+    "description": "Remotion · Intègre les images, les vidéos et les pistes audio."
+  },
+  {
+    "id": "remotion-render",
+    "name": "remotion-render",
+    "file": "library/remotion-render/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled",
+    "displayName": "Rendu vidéo",
+    "description": "Remotion · Prépare et exécute le rendu d’une composition."
+  },
+  {
+    "id": "remotion-saas",
+    "name": "remotion-saas",
+    "file": "library/remotion-saas/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled",
+    "displayName": "Service vidéo",
+    "description": "Remotion · Intègre la génération vidéo à une application."
+  },
+  {
+    "id": "remotion-studio",
+    "name": "remotion-studio",
+    "file": "library/remotion-studio/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled",
+    "displayName": "Éditeur vidéo",
+    "description": "Remotion Studio · Prévisualise et règle une composition."
+  },
+  {
+    "id": "remotion-upgrade",
+    "name": "remotion-upgrade",
+    "file": "library/remotion-upgrade/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled",
+    "displayName": "Mise à jour vidéo",
+    "description": "Remotion · Met à jour les dépendances d’un projet."
+  },
+  {
+    "id": "anidoodle",
+    "name": "anidoodle",
+    "file": "library/anidoodle/SKILL.md",
+    "source": "anidoodle@alexgreensh-anidoodle",
+    "version": "0.10.1",
+    "location": "bundled"
+  },
+  {
+    "id": "unslop",
+    "name": "unslop",
+    "file": "library/unslop/SKILL.md",
+    "source": "unslop@heydamir",
+    "version": "620163eedb35",
+    "location": "bundled",
+    "displayName": "Nettoyage visuel",
+    "description": "Unslop · Retire les tics visuels génériques et simplifie une interface existante."
+  },
+  {
+    "id": "hallmark",
+    "name": "hallmark",
+    "file": "library/hallmark/SKILL.md",
+    "source": "hallmark@hallmark",
+    "version": "2.0.0",
+    "location": "bundled",
+    "displayName": "Identité visuelle",
+    "description": "Hallmark · Définit une direction graphique avec des choix visuels distincts."
+  },
+  {
+    "id": "motion2code",
+    "name": "motion2code",
+    "file": "library/motion2code/SKILL.md",
+    "source": "motion2code@motion2code",
+    "version": "1.0.0",
+    "location": "bundled"
+  },
+  {
+    "id": "figma",
+    "name": "figma",
+    "file": "library/figma/SKILL.md",
+    "source": "hyperframes@hyperframes",
+    "version": "0.9.107",
+    "location": "bundled",
+    "displayName": "Maquette",
+    "description": "Figma · Prépare le travail à partir de maquettes."
+  },
+  {
+    "id": "hyperframes",
+    "name": "hyperframes",
+    "file": "library/hyperframes/SKILL.md",
+    "source": "hyperframes@hyperframes",
+    "version": "0.9.107",
+    "location": "bundled"
+  },
+  {
+    "id": "hyperframes-cli",
+    "name": "hyperframes-cli",
+    "file": "library/hyperframes-cli/SKILL.md",
+    "source": "hyperframes@hyperframes",
+    "version": "0.9.107",
+    "location": "bundled",
+    "displayName": "Rendu HTML",
+    "description": "HyperFrames · Exécute et exporte les compositions HTML."
+  },
+  {
+    "id": "hyperframes-registry",
+    "name": "hyperframes-registry",
+    "file": "library/hyperframes-registry/SKILL.md",
+    "source": "hyperframes@hyperframes",
+    "version": "0.9.107",
+    "location": "bundled",
+    "displayName": "Composants animés",
+    "description": "HyperFrames · Cherche des composants pour la composition."
+  },
+  {
+    "id": "media-use",
+    "name": "media-use",
+    "file": "library/media-use/SKILL.md",
+    "source": "hyperframes@hyperframes",
+    "version": "0.9.107",
+    "location": "bundled",
+    "displayName": "Recherche de médias",
+    "description": "HyperFrames · Sélectionne et intègre les médias du projet."
+  },
+  {
+    "id": "remotion-to-hyperframes",
+    "name": "remotion-to-hyperframes",
+    "file": "library/remotion-to-hyperframes/SKILL.md",
+    "source": "hyperframes@hyperframes",
+    "version": "0.9.107",
+    "location": "bundled",
+    "displayName": "Conversion HTML",
+    "description": "Convertit une composition Remotion vers HyperFrames."
+  },
+  {
+    "id": "reverse-any-video",
+    "name": "reverse-any-video",
+    "file": "library/reverse-any-video/SKILL.md",
+    "source": "hyperframes@hyperframes",
+    "version": "0.9.107",
+    "location": "bundled",
+    "displayName": "Analyse vidéo",
+    "description": "Analyse une vidéo pour en reconstruire la composition et le mouvement."
+  },
+  {
+    "id": "slideshow",
+    "name": "slideshow",
+    "file": "library/slideshow/SKILL.md",
+    "source": "hyperframes@hyperframes",
+    "version": "0.9.107",
+    "location": "bundled",
+    "displayName": "Diaporama",
+    "description": "Compose une séquence à partir de diapositives."
+  },
+  {
+    "id": "style-sampling",
+    "name": "style-sampling",
+    "file": "library/style-sampling/SKILL.md",
+    "source": "hyperframes@hyperframes",
+    "version": "0.9.107",
+    "location": "bundled",
+    "displayName": "Référence de style",
+    "description": "Extrait les choix graphiques d’une référence visuelle."
+  },
+  {
+    "id": "blender-addon-development",
+    "name": "blender-addon-development",
+    "file": "library/blender-addon-development/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Extensions 3D",
+    "description": "Blender · Développe des extensions pour les tâches récurrentes."
+  },
+  {
+    "id": "blender-animation",
+    "name": "blender-animation",
+    "file": "library/blender-animation/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Animation 3D",
+    "description": "Blender · Anime les objets et les personnages."
+  },
+  {
+    "id": "blender-asset-qa",
+    "name": "blender-asset-qa",
+    "file": "library/blender-asset-qa/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Vérification 3D",
+    "description": "Blender · Contrôle les modèles et leurs défauts avant livraison."
+  },
+  {
+    "id": "blender-character-rigging",
+    "name": "blender-character-rigging",
+    "file": "library/blender-character-rigging/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Squelette de personnage",
+    "description": "Blender · Prépare les articulations et les contrôles d’un personnage."
+  },
+  {
+    "id": "blender-clothing",
+    "name": "blender-clothing",
+    "file": "library/blender-clothing/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Vêtements",
+    "description": "Blender · Crée et ajuste les vêtements d’un personnage."
+  },
+  {
+    "id": "blender-core",
+    "name": "blender-core",
+    "file": "library/blender-core/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled"
+  },
+  {
+    "id": "blender-environment-kits",
+    "name": "blender-environment-kits",
+    "file": "library/blender-environment-kits/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Décors modulaires",
+    "description": "Blender · Assemble des éléments de décor réutilisables."
+  },
+  {
+    "id": "blender-export-pipelines",
+    "name": "blender-export-pipelines",
+    "file": "library/blender-export-pipelines/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Export 3D",
+    "description": "Blender · Prépare les modèles pour leur application de destination."
+  },
+  {
+    "id": "blender-facial-shapekeys",
+    "name": "blender-facial-shapekeys",
+    "file": "library/blender-facial-shapekeys/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Expressions du visage",
+    "description": "Blender · Crée les déformations du visage pour les expressions."
+  },
+  {
+    "id": "blender-game-optimization",
+    "name": "blender-game-optimization",
+    "file": "library/blender-game-optimization/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Optimisation 3D",
+    "description": "Blender · Allège les modèles pour le rendu en temps réel."
+  },
+  {
+    "id": "blender-geometry-nodes",
+    "name": "blender-geometry-nodes",
+    "file": "library/blender-geometry-nodes/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Géométrie procédurale",
+    "description": "Blender · Construit des formes à partir de règles et de nœuds."
+  },
+  {
+    "id": "blender-hair-grooming",
+    "name": "blender-hair-grooming",
+    "file": "library/blender-hair-grooming/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Cheveux et fourrure",
+    "description": "Blender · Crée et coiffe les cheveux et la fourrure."
+  },
+  {
+    "id": "blender-hardsurface-modeling",
+    "name": "blender-hardsurface-modeling",
+    "file": "library/blender-hardsurface-modeling/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Objets et produits",
+    "description": "Blender · Modélise les objets à surfaces dures."
+  },
+  {
+    "id": "blender-lighting-lookdev",
+    "name": "blender-lighting-lookdev",
+    "file": "library/blender-lighting-lookdev/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Éclairage 3D",
+    "description": "Blender · Définit la lumière et l’aspect final de la scène."
+  },
+  {
+    "id": "blender-pbr-materials",
+    "name": "blender-pbr-materials",
+    "file": "library/blender-pbr-materials/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled"
+  },
+  {
+    "id": "blender-pipeline-automation",
+    "name": "blender-pipeline-automation",
+    "file": "library/blender-pipeline-automation/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Automatisation 3D",
+    "description": "Blender · Automatise les opérations de production répétitives."
+  },
+  {
+    "id": "blender-rendering",
+    "name": "blender-rendering",
+    "file": "library/blender-rendering/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Rendu 3D",
+    "description": "Blender · Configure les moteurs et les paramètres de rendu."
+  },
+  {
+    "id": "blender-retopology-uv",
+    "name": "blender-retopology-uv",
+    "file": "library/blender-retopology-uv/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Maillage et UV",
+    "description": "Blender · Réorganise les maillages et prépare le placement des textures."
+  },
+  {
+    "id": "blender-scene-setup",
+    "name": "blender-scene-setup",
+    "file": "library/blender-scene-setup/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Mise en scène 3D",
+    "description": "Blender · Organise la scène, ses objets et ses unités."
+  },
+  {
+    "id": "blender-sculpting",
+    "name": "blender-sculpting",
+    "file": "library/blender-sculpting/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Sculpture",
+    "description": "Blender · Sculpte les formes et les détails d’un modèle."
+  },
+  {
+    "id": "blender-simulation",
+    "name": "blender-simulation",
+    "file": "library/blender-simulation/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Simulation physique",
+    "description": "Blender · Simule les mouvements et les interactions physiques."
+  },
+  {
+    "id": "blender-stylized-npr",
+    "name": "blender-stylized-npr",
+    "file": "library/blender-stylized-npr/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Rendu stylisé",
+    "description": "Blender · Crée un rendu dessiné ou non photoréaliste."
+  },
+  {
+    "id": "blender-texture-baking",
+    "name": "blender-texture-baking",
+    "file": "library/blender-texture-baking/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Textures précalculées",
+    "description": "Blender · Transfère les détails et l’éclairage vers des textures."
+  },
+  {
+    "id": "blender-texturing",
+    "name": "blender-texturing",
+    "file": "library/blender-texturing/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Texturage",
+    "description": "Blender · Crée et place les textures d’un modèle."
+  },
+  {
+    "id": "blender-time-of-day",
+    "name": "blender-time-of-day",
+    "file": "library/blender-time-of-day/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Lumière du jour",
+    "description": "Blender · Règle les variations de lumière selon l’heure."
+  },
+  {
+    "id": "blender-video-editing",
+    "name": "blender-video-editing",
+    "file": "library/blender-video-editing/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Montage vidéo",
+    "description": "Blender · Monte des séquences et des pistes audio."
+  },
+  {
+    "id": "blender-weather-fx",
+    "name": "blender-weather-fx",
+    "file": "library/blender-weather-fx/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Météo et atmosphère",
+    "description": "Blender · Crée des effets de météo et d’atmosphère."
+  },
+  {
+    "id": "blender-workflow-recipes",
+    "name": "blender-workflow-recipes",
+    "file": "library/blender-workflow-recipes/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "displayName": "Recettes 3D",
+    "description": "Blender · Assemble les étapes d’un projet 3D complet."
+  },
+  {
+    "id": "direction",
+    "name": "direction",
+    "file": "recipes/direction.md",
+    "source": "Motion Studio",
+    "version": "0.1.0",
+    "location": "bundled"
+  },
+  {
+    "id": "timing",
+    "name": "timing",
+    "file": "recipes/timing.md",
+    "source": "Motion Studio",
+    "version": "0.1.0",
+    "location": "bundled"
+  },
+  {
+    "id": "quality",
+    "name": "quality",
+    "file": "recipes/quality.md",
+    "source": "Motion Studio",
+    "version": "0.1.0",
+    "location": "bundled"
+  },
+  {
+    "id": "sound",
+    "name": "sound",
+    "file": "recipes/sound.md",
+    "source": "Motion Studio",
+    "version": "0.1.0",
+    "location": "bundled"
+  },
+  {
+    "id": "brand",
+    "name": "brand",
+    "file": "recipes/brand.md",
+    "source": "Motion Studio",
+    "version": "0.1.0",
+    "location": "bundled"
+  },
+  {
+    "id": "blender",
+    "name": "blender-core",
+    "file": "library/blender-core/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "aliasOf": "blender-core"
+  },
+  {
+    "id": "materials",
+    "name": "blender-pbr-materials",
+    "file": "library/blender-pbr-materials/SKILL.md",
+    "source": "blender-agent-skills@blender-agent-skills",
+    "version": "1.3.4",
+    "location": "bundled",
+    "aliasOf": "blender-pbr-materials"
+  },
+  {
+    "id": "remotion",
+    "name": "remotion-best-practices",
+    "file": "library/remotion-best-practices/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled",
+    "aliasOf": "remotion-best-practices"
+  },
+  {
+    "id": "captions",
+    "name": "remotion-captions",
+    "file": "library/remotion-captions/SKILL.md",
+    "source": "https://github.com/remotion-dev/skills",
+    "version": "a3f4098a2afd0e13f6a6f8c8760e275f75457ea9",
+    "location": "bundled",
+    "aliasOf": "remotion-captions"
+  },
+  {
+    "id": "motion-playbook",
+    "name": "motion-playbook",
+    "displayName": "Production et contrôles",
+    "description": "Horloge commune, ressorts, boucles, cadrage et vérifications du rendu. Compatible Opus 5.5 et Codex.",
+    "file": "library/motion-playbook/SKILL.md",
+    "source": "Motion Studio",
+    "version": "0.4.0",
+    "location": "bundled"
+  },
+  {
+    "id": "mg-styles",
+    "name": "mg-styles-15",
+    "displayName": "Quinze styles",
+    "description": "Bauhaus, isométrie, collage, morphing, pixel art, synthwave et autres styles. Prompts originaux sous licence MIT.",
+    "file": "library/mg-styles-15/SKILL.md",
+    "source": "https://github.com/Vincentwei1021/mg-styles-15",
+    "version": "0.4.0",
+    "location": "bundled"
+  }
+]

@@ -1,0 +1,1 @@
+Réutiliser uniquement les couleurs, textes et assets fournis. Vérifier le contraste et la lisibilité à la taille de diffusion. Si aucune charte n’est disponible, utiliser une palette sobre et réversible sans inventer des règles de marque.

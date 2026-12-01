@@ -1,0 +1,1 @@
+Vérifier au moins une image par scène et la lecture réelle. Contrôler cadrage, lisibilité, contacts et absence de gels non intentionnels. Tester le seek déterministe, les dimensions, le nombre de frames et le MP4 final. Les exports de cet éditeur sont muets. Les 3 styles intégrés sont des modèles simples, pas le moteur Papercraft ou Blender.

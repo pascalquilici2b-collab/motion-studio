@@ -1,0 +1,1 @@
+Une horloge commune en frames. Animation pure en fonction du temps : chercher une image doit donner le même résultat qu’une lecture séquentielle. Ajuster durées, anticipation, amortissement et contacts. Ne pas imposer un retard audio systématique. Ne pas promettre une boucle continue si la dernière pose ne rejoint pas la première.
