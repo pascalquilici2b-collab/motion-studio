@@ -28,8 +28,8 @@ function bundle(dir,version,commit){
  return {hash,names};
 }
 function gh(args){return cp.execFileSync('gh',args,{encoding:'utf8',windowsHide:true,maxBuffer:16000000,stdio:['ignore','pipe','pipe']}).trim();}
-function api(endpoint,{missing=false,paginate=false}={}){
- try{return JSON.parse(gh(['api',...(paginate?['--paginate','--slurp']:[]),endpoint]));}
+function api(endpoint,{missing=false,paginate=false,fields={}}={}){
+ try{return JSON.parse(gh(['api',...(paginate?['--paginate','--slurp']:[]),endpoint,'-H','Cache-Control: no-cache',...Object.entries(fields).flatMap(([k,v])=>['--raw-field',`${k}=${v}`])]));}
  catch(e){
   if(missing){try{if(String(JSON.parse(String(e.stdout)).status)==='404')return null;}catch{}}
   // Never treat authentication, quota or transport failures as a missing release.
@@ -47,10 +47,16 @@ function resolveTag(repo,tag,readApi=api){
 function findRelease(repo,tag,readApi=api){
  const published=readApi(`repos/${repo}/releases/tags/${tag}`,{missing:true});
  if(published)return published;
- // GitHub's tag endpoint excludes drafts; list with write credentials and reread by ID.
- const matches=readApi(`repos/${repo}/releases?per_page=100`,{paginate:true}).flat().filter(r=>r.tag_name===tag);
- if(matches.length>1)throw Error('Plusieurs brouillons portent le même tag');
- return matches.length?readApi(`repos/${repo}/releases/${matches[0].id}`):null;
+ // Match gh's draft lookup: query the pending tag directly, then reread by ID.
+ // A release list immediately after creation can still omit the new draft.
+ const [owner,name]=repo.split('/');
+ const result=readApi('graphql',{fields:{query:'query($owner: String!, $name: String!, $tag: String!) { repository(owner: $owner, name: $name) { release(tagName: $tag) { databaseId } } }',owner,name,tag}});
+ const repository=result?.data?.repository;
+ if(!repository||!Object.hasOwn(repository,'release'))throw Error('Recherche du brouillon non vérifiée');
+ if(repository.release===null)return null;
+ const id=repository.release.databaseId;
+ if(!Number.isSafeInteger(id)||id<=0)throw Error('Identifiant de version invalide');
+ return readApi(`repos/${repo}/releases/${id}`);
 }
 function publish({readApi=api,call=gh,env=process.env,dir=path.resolve('release-files'),log=console.log}={}){
  const {GH_REPO:repo,VERSION:version,TARGET_COMMIT:commit}=env;

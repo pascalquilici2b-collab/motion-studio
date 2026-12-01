@@ -23,7 +23,9 @@ for(const resume of [false,true])test(`GitHub draft ${resume?'retry':'creation'}
    const route=endpoint.replace('repos/pascalquilici2b-collab/motion-studio','');
    if(route==='')return {private:true};
    if(route===`/releases/tags/v${version}`)return release&&!release.draft?release:null;
-   if(route==='/releases?per_page=100')return [release?[release]:[]];
+   // Regression: the list endpoint can lag behind draft creation.
+   if(route==='/releases?per_page=100')return [release&&!release.draft?[release]:[]];
+   if(route==='graphql')return {data:{repository:{release:release?{databaseId:123}:null}}};
    if(route==='/releases/123'){idReads++;return release;}
    if(route===`/git/ref/tags/v${version}`)return tagExists?{object:{type:'commit',sha:commit}}:null;
    if(route==='/releases/latest')return release;
