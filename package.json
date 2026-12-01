@@ -1,7 +1,7 @@
 {
   "name": "motion-studio",
   "productName": "Motion Studio",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Atelier local de motion design et bibliothèque unifiée de compétences",
   "author": "CDINNOV",
   "private": true,
@@ -9,7 +9,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test --test-concurrency=1 tests/*.test.cjs",
-    "dist": "electron-builder --win nsis --x64",
+    "dist": "electron-builder --win nsis --x64 --publish never",
     "test:ui": "node tests/editor-media.e2e.cjs && node tests/ui-workflows.e2e.cjs"
   },
   "devDependencies": {

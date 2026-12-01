@@ -1,7 +1,7 @@
 # Motion Studio 0.4
 
 ## Démarrer
-Installer Motion-Studio-0.4.0-Setup.exe sur Windows x64. L’application inclut les moteurs de lecture, conversion, HEIC et export ; aucun FFmpeg système n’est requis. Ouvrir Motion Studio depuis le bureau.
+Installer Motion-Studio-Setup.exe depuis la dernière version GitHub sur Windows x64. L’application inclut les moteurs de lecture, conversion, HEIC et export ; aucun FFmpeg système n’est requis. Ouvrir Motion Studio depuis le bureau.
 
 ## Importer et monter
 Importer sélectionne plusieurs vidéos, images ou sons. Le glisser-déposer fonctionne également. Les fichiers originaux sont copiés dans la bibliothèque locale. L’import montre sa progression et peut être annulé. Un lot contenant un fichier illisible conserve les autres imports réussis.

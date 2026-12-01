@@ -7,3 +7,4 @@
 *.mov binary
 *.heic binary
 *.motionpack binary
+*.cmd text eol=crlf

@@ -71,6 +71,12 @@ jobs:
       contents: write
       actions: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-release
@@ -82,18 +88,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.windows.outputs.version }}
           TARGET_COMMIT: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          tag="v$VERSION"
-          if gh release view "$tag" --json isDraft --jq '.isDraft' > /tmp/release-draft; then
-            if [ "$(cat /tmp/release-draft)" = false ]; then
-              echo "Version déjà publiée, conservée : $tag"
-              exit 0
-            fi
-          else
-            printf 'Motion Studio %s\n\nTélécharger Motion-Studio-Setup.exe. Consulter GUIDE.md pour la configuration.\n\nSources : %s\n' "$VERSION" "$TARGET_COMMIT" > /tmp/notes.md
-            gh release create "$tag" --target "$TARGET_COMMIT" --title "Motion Studio $VERSION" --draft --notes-file /tmp/notes.md
-          fi
-          gh release upload "$tag" release-files/* --clobber
-          gh release edit "$tag" --draft=false --latest
+        run: node scripts/release.cjs

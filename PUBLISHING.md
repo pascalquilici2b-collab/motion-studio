@@ -8,7 +8,7 @@ Exécutable permanent : https://github.com/pascalquilici2b-collab/motion-studio/
 Modifier les sources de ce dossier, puis :
 
 ~~~powershell
-.scriptspublish.ps1 -Version 0.4.1 -Message 'Amélioration du montage'
+.\scripts\publish.ps1 -Version 0.4.1 -Message 'Amélioration du montage'
 ~~~
 
 Le script vérifie le dépôt et la branche, synchronise les versions de l’application et du plugin, lance les contrôles de publication, crée le commit et pousse vers main. Les tests complets et la compilation s’exécutent ensuite sur GitHub. Sans -Version, seules les sources changent ; il n’y aura pas de nouvelle Release si ce numéro est déjà publié.
@@ -17,6 +17,8 @@ PUBLIER.cmd demande le numéro et le message. Claude/Codex doivent effectuer cet
 
 ## Sur GitHub
 Le workflow Windows vérifie les sources, lance les tests sans appel de compte IA, construit l’installateur et teste un montage dans l’application empaquetée. Le job de publication dispose seul du droit d’écriture. Il crée un brouillon, envoie les fichiers, puis rend la version disponible après upload. Une version existante est conservée ; augmenter le numéro pour une nouvelle livraison.
+
+Une reprise de brouillon exige le même commit de sources. Les empreintes de l’installateur sont vérifiées avant et après l’envoi ; une ancienne version ne remplace jamais le dernier téléchargement.
 
 Les essais nécessitant les modèles locaux de détourage/agrandissement et les comptes Claude/Codex restent des vérifications sur le poste équipé. Ils ne sont pas déclarés réussis par les tests hébergés.
 
