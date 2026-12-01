@@ -62,7 +62,7 @@ function publish({readApi=api,call=gh,env=process.env,dir=path.resolve('release-
  const {GH_REPO:repo,VERSION:version,TARGET_COMMIT:commit}=env;
  if(repo!=='pascalquilici2b-collab/motion-studio')throw Error('Dépôt de publication inattendu');
  if(!stable.test(version||'')||!/^[a-f0-9]{40}$/.test(commit||''))throw Error('Version ou commit invalide');
- if(readApi(`repos/${repo}`).private!==true)throw Error('La publication attend un dépôt privé');
+ if(readApi(`repos/${repo}`).private!==false)throw Error('La publication attend le dépôt public autorisé');
  const files=bundle(dir,version,commit),tag=`v${version}`;
  const read=()=>findRelease(repo,tag,readApi),tagCommit=()=>resolveTag(repo,tag,readApi);
  const publishedTags=()=>readApi(`repos/${repo}/releases?per_page=100`,{paginate:true}).flat().filter(r=>!r.draft&&!r.prerelease).map(r=>r.tag_name);

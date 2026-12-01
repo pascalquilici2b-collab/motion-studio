@@ -3,6 +3,10 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const {compare,plan,bundle,assetNames,publish}=require('../scripts/release.cjs');
 const commit='a'.repeat(40),other='b'.repeat(40),version='0.4.1';
 const draft={draft:true,tag_name:'v0.4.1',target_commitish:commit};
+
+test('publication requires the public repository explicitly authorized by the owner',()=>{
+ assert.throws(()=>publish({env:{GH_REPO:'pascalquilici2b-collab/motion-studio',VERSION:version,TARGET_COMMIT:commit},readApi:()=>({private:true})}),/dépôt public autorisé/);
+});
 test('draft retries require matching commit and tag before asset replacement',()=>{
  assert.deepEqual(plan({version,commit,release:draft,tagCommit:commit,publishedTags:['v0.4.0']}),{skip:false,latest:true});
  assert.throws(()=>plan({version,commit,release:{...draft,target_commitish:other}}),/brouillon/);
@@ -21,7 +25,7 @@ for(const resume of [false,true])test(`GitHub draft ${resume?'retry':'creation'}
   const commands=[];
   const readApi=endpoint=>{
    const route=endpoint.replace('repos/pascalquilici2b-collab/motion-studio','');
-   if(route==='')return {private:true};
+   if(route==='')return {private:false};
    if(route===`/releases/tags/v${version}`)return release&&!release.draft?release:null;
    // Regression: the list endpoint can lag behind draft creation.
    if(route==='/releases?per_page=100')return [release&&!release.draft?[release]:[]];

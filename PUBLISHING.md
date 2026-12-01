@@ -1,6 +1,6 @@
 # Publier une mise à jour
 
-Dépôt privé : https://github.com/pascalquilici2b-collab/motion-studio
+Dépôt public : https://github.com/pascalquilici2b-collab/motion-studio
 Téléchargement permanent : https://github.com/pascalquilici2b-collab/motion-studio/releases/latest
 Exécutable permanent : https://github.com/pascalquilici2b-collab/motion-studio/releases/latest/download/Motion-Studio-Setup.exe
 
@@ -23,7 +23,7 @@ Une reprise de brouillon exige le même commit de sources. Les empreintes de l�
 Les essais nécessitant les modèles locaux de détourage/agrandissement et les comptes Claude/Codex restent des vérifications sur le poste équipé. Ils ne sont pas déclarés réussis par les tests hébergés.
 
 ## Accès des collègues
-Un dépôt privé et ses téléchargements exigent un compte GitHub autorisé. Le propriétaire ajoute les identifiants des collègues dans Settings → Collaborators. Aucun jeton privé n’est intégré à l’application ou partagé dans un lien. Tant qu’ils ne sont pas invités, ils ne peuvent pas télécharger.
+Le dépôt et les téléchargements sont publics à la demande de Pascal. Aucun compte GitHub ni invitation n’est nécessaire pour télécharger l’installateur. Les droits de modification restent réservés aux personnes autorisées. Aucun jeton privé n’est intégré à l’application ou partagé dans un lien.
 
 ## Publication locale de secours
 Si GitHub Actions est indisponible, construire et tester localement, puis utiliser gh release create/upload/edit avec une Release brouillon. N’envoyer que l’installateur, les empreintes, les guides et exemples explicitement destinés à la distribution. Vérifier le SHA-256 publié. Ne pas remplacer un exécutable déjà publié : créer un nouveau numéro.
