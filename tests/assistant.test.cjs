@@ -270,7 +270,7 @@ test('wiring read only: main checks launch revision and save revision before per
   assert.ok(save.indexOf('revision!==project.revision')<save.indexOf("'project.json'"));
   assert.ok(save.indexOf('validateMedia(validate(p),store)')<save.indexOf("'project.json'"));
   assert.match(mainSource,/case 'assistant-cancel':[^\n]*assistant\.cancel\(\)/);
-  assert.match(mainSource,/r\.canceled\?null:skillCatalog\.add\(r\.filePaths\[0\]\)/);
+  assert.match(mainSource,/r\.canceled\?null:(?:await\s+)?skillCatalog\.add\(r\.filePaths\[0\]\)/);
 });
 
 test('wiring read only: UI awaits flush and passes the current revision and selected provider/mode',async()=>{
