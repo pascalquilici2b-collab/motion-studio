@@ -15,6 +15,9 @@ function beatPulse(t,bpm=120,offset=0,decay=8){
     const period=60/bpm;
     beats=(t%period)/period-(offset%period)/period;
   }
+  // Absorb a few ULPs at beat boundaries; cap the window for large beat indices.
+  const nearest=Math.round(beats),tolerance=Math.min(1e-12,4*Number.EPSILON*Math.max(1,Math.abs(beats)));
+  if(Math.abs(beats-nearest)<=tolerance)return 1;
   let fraction=beats%1;
   if(fraction<0)fraction+=1;
   return Math.exp(-decay*fraction);

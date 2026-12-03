@@ -27,6 +27,42 @@ for(const file of ['ui/motion-math.js','vendor/motion-math.js']){
     close(M.beatPulse(1.35,100),Math.exp(-2));
   });
 
+  test(`${file}: exact beat times remain peaks across tempos and signed offsets`,()=>{
+    assert.equal(M.beatPulse(60/22,22),1);
+    for(let bpm=20;bpm<=400;bpm++)for(let beat=1;beat<=16;beat++){
+      for(const offset of [0,.1,-.1,.25,-.25,1.25,-1.25]){
+        // Both common ways to construct a beat time can round differently.
+        for(const elapsed of [beat*60/bpm,beat*(60/bpm)]){
+          assert.equal(M.beatPulse(offset+elapsed,bpm,offset),1,`bpm=${bpm}, beat=${beat}, offset=${offset}`);
+        }
+      }
+    }
+  });
+
+  test(`${file}: samples beyond roundoff and preceding frames never snap to a beat`,()=>{
+    for(let bpm=20;bpm<=400;bpm++)for(let beat=1;beat<=16;beat++){
+      // Well outside a few ULPs, but much closer than an output frame.
+      const gap=64*Number.EPSILON*beat;
+      for(const offset of [0,.1,-.1,.25,-.25,1.25,-1.25]){
+        const before=M.beatPulse(offset+(beat-gap)*60/bpm,bpm,offset);
+        assert.ok(before<.001,`early snap: bpm=${bpm}, beat=${beat}, offset=${offset}`);
+        const after=M.beatPulse(offset+(beat+gap)*60/bpm,bpm,offset);
+        assert.ok(after<1&&after>.999,`late snap: bpm=${bpm}, beat=${beat}, offset=${offset}`);
+        for(const fps of [24,30,60]){
+          const value=M.beatPulse(offset+beat*60/bpm-1/fps,bpm,offset);
+          close(value,Math.exp(-8*(1-bpm/(60*fps))));
+        }
+      }
+    }
+  });
+
+  test(`${file}: large beat indices do not widen snapping to fractional phases`,()=>{
+    for(const beat of [2**40,2**48,2**50])for(const fraction of [.25,.5,.75]){
+      close(M.beatPulse(beat+fraction,60),Math.exp(-8*fraction));
+    }
+    assert.equal(M.beatPulse(.25-Number.EPSILON,120,.25),0);
+  });
+
   test(`${file}: pulse offsets, zero decay and finite extremes`,()=>{
     assert.equal(M.beatPulse(.249,60,.25),0);
     assert.equal(M.beatPulse(.25,60,.25),1);
