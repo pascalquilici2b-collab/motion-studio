@@ -8,7 +8,7 @@ Exécutable permanent : https://github.com/pascalquilici2b-collab/motion-studio/
 Modifier les sources de ce dossier, puis :
 
 ~~~powershell
-.\scripts\publish.ps1 -Version 0.5.1 -Message 'Amélioration du montage'
+.\scripts\publish.ps1 -Version 0.6.1 -Message 'Amélioration du montage'
 ~~~
 
 Le script vérifie le dépôt et la branche, synchronise les versions de l’application et du plugin, lance les contrôles de publication, crée le commit et pousse vers main. Les tests complets et la compilation s’exécutent ensuite sur GitHub. Sans -Version, seules les sources changent ; il n’y aura pas de nouvelle Release si ce numéro est déjà publié.

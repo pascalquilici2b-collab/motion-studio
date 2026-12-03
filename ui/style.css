@@ -46,3 +46,16 @@
 .creative-reference>button{flex:none}
 @media(max-width:700px){.creative-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.creative-card-caption{min-height:44px}.creative-card>.info-button{bottom:7px}.creative-current{max-width:130px}#modal:has(.creative-panel){padding:16px;max-width:calc(100vw - 24px)}}
 @media(max-width:390px){.creative-grid{grid-template-columns:1fr}.creative-reference{gap:6px}.creative-trigger{gap:6px;font-size:12px}}
+
+/* Shared feature icons: retain text labels and native disclosure markers. */
+.feature-label{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.feature-label>.icon,.check-label>.icon,.check-field>.icon{width:16px;height:16px;flex:none}
+.field-note{gap:8px}.field-note output{flex:none}
+#modalTitle,#inspectorTitle{display:flex;align-items:center;gap:8px}
+summary>.icon{width:16px;height:16px;vertical-align:-3px;margin-right:8px}
+.tool-title>.icon{flex:none}
+.tabs button{min-width:0;gap:6px}.tabs .icon{width:16px;height:16px}
+.creative-card-caption{gap:6px}.creative-card-caption>.icon{width:15px;height:15px;flex:none}
+.creative-trigger>.icon{flex:none}.creative-current{min-width:0}
+.track-row>button>.icon{width:14px;height:14px;flex:none}
+@media(prefers-reduced-motion:reduce){.busy .icon{animation:none}}

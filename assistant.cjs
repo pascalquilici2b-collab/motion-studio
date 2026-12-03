@@ -102,7 +102,7 @@ class AssistantJob{
   // A terminal result does not prove that the OS has stopped its process.
   if(this.active)throw Error('L’arrêt du précédent processus ou traitement n’est pas encore confirmé.');
   if(!options||typeof options!=='object'||Array.isArray(options))throw Error('Options assistant invalides');
-  const {provider='claude',effort='high',mode='edit',contract='',onArtifact}=options;
+  const {provider='claude',effort='high',mode='edit',contract='',onArtifact,hardwareContext=null}=options;
   if(!Object.hasOwn(PROVIDERS,provider))throw Error('Fournisseur assistant invalide');
   if(!['medium','high'].includes(effort))throw Error('Effort assistant invalide');
   if(!['edit','html'].includes(mode))throw Error('Mode assistant invalide');
@@ -186,7 +186,7 @@ class AssistantJob{
   try{
    if(active.finished)return job;
    const assets=snapshot.media.map(id=>{const a=store.get(id);return {id,name:a.name,kind:a.kind,duration:a.duration,width:a.width,height:a.height,audio:!!a.audio,thumbnail:a.thumbnail?store.file(id,'thumb'):null}});
-   const context=JSON.stringify({request:snapshot.brief,project:snapshot,creativeDirection:Creative.context(snapshot),media:assets,skills,...(mode==='html'?{contract}:{})},null,2);
+   const context=JSON.stringify({request:snapshot.brief,project:snapshot,creativeDirection:Creative.context(snapshot),hardware:hardwareContext,media:assets,skills,...(mode==='html'?{contract}:{})},null,2);
    const system=mode==='html'?HTML_SYSTEM:SYSTEM;
    const score={type:'array',maxItems:4096,items:{type:'object',required:['midi','frame','durationFrames','gain'],properties:{midi:{type:'integer',minimum:0,maximum:127},frame:{type:'integer',minimum:0},durationFrames:{type:'integer',minimum:1},gain:{type:'number',minimum:0,maximum:1}},additionalProperties:false}};
    const schema={type:'object',required:[mode==='html'?'html':'project','note'],properties:mode==='html'?{html:{type:'string',maxLength:MAX_HTML_BYTES},note:{type:'string'},score}:{project:{type:'object'},note:{type:'string'}},additionalProperties:false};

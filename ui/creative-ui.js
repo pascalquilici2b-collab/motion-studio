@@ -7,7 +7,7 @@
  const fold=value=>String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  let metadata=new Map(),session=null,opening=false;
  const node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
- const action=(text,fn,cls='secondary compact')=>{const b=node('button',cls,text);b.type='button';b.onclick=()=>Promise.resolve().then(fn).catch(fail);return b;};
+ const action=(text,fn,cls='secondary compact',icon)=>{const b=node('button',cls,text),glyph=icon||UI.actionIcon?.(text);b.type='button';if(glyph)b.prepend(UI.icon(glyph));b.onclick=()=>Promise.resolve().then(fn).catch(fail);return b;};
  const stamp=()=>({project:p,revision:p.revision,generation,editEpoch});
  const unchanged=s=>s.project===p&&s.revision===p.revision&&s.generation===generation&&s.editEpoch===editEpoch;
  const live=s=>session===s&&s.root.isConnected&&$('modal').open;
@@ -125,25 +125,25 @@
    styleView.setAttribute('aria-label','Styles');referenceView.setAttribute('aria-label','Références');
    const switchView=action('Références',()=>{
     const show=referenceView.hidden;styleView.hidden=show;referenceView.hidden=!show;
-    switchView.textContent=show?'Styles':'Références';switchView.setAttribute('aria-pressed',String(show));UI.hideTooltip();
+    switchView.textContent=show?'Styles':'Références';const glyph=UI.actionIcon?.(switchView.textContent);if(glyph)UI.setIcon(switchView,glyph);switchView.setAttribute('aria-pressed',String(show));UI.hideTooltip();
    },'quiet compact');switchView.setAttribute('aria-pressed','false');$('modalActions').prepend(switchView);
    const search=node('input');search.type='search';search.placeholder='Filtrer les styles';search.setAttribute('aria-label','Filtrer les styles');
    const searchRow=node('div','creative-search');searchRow.append(UI.icon('search'),search);
    const group=node('div','creative-choices');group.setAttribute('role','radiogroup');group.setAttribute('aria-label','Style visuel');
    const autoRow=node('div','creative-auto'),autoLabel=node('label','creative-choice'),auto=node('input');auto.type='radio';auto.name='creative-style';auto.value='auto';auto.checked=s.styleId==='auto';
-   autoLabel.append(auto,node('span','','Automatique'));autoRow.append(autoLabel,UI.info('Automatique',s.recommended==='auto'?'Le style sera déterminé par la demande.':`Style proposé pour cette demande : ${styles.get(s.recommended).name}. Le choix automatique suit les prochaines demandes.`));
+   autoLabel.append(auto,UI.icon('wand-sparkles'),node('span','','Automatique'));autoRow.append(autoLabel,UI.info('Automatique',s.recommended==='auto'?'Le style sera déterminé par la demande.':`Style proposé pour cette demande : ${styles.get(s.recommended).name}. Le choix automatique suit les prochaines demandes.`));
    const grid=node('div','creative-grid'),cards=[];
    const select=id=>{s.styleId=id;sync();};auto.onchange=()=>select('auto');
    for(const style of styles.values()){
     const card=node('article','creative-card'),label=node('label','creative-card-label'),caption=node('span','creative-card-caption'),radio=node('input');
     radio.type='radio';radio.name='creative-style';radio.value=style.id;radio.checked=s.styleId===style.id;
-    caption.append(radio,node('span','',style.name));label.append(preview(style.id,style.palette||{}),caption);card.append(label,UI.info(style.name,style.description));
+    caption.append(radio);const glyph=UI.styleIcon?.(style.id);if(glyph)caption.append(UI.icon(glyph));caption.append(node('span','',style.name));label.append(preview(style.id,style.palette||{}),caption);card.append(label,UI.info(style.name,style.description));
     radio.onchange=()=>select(style.id);grid.append(card);cards.push({card,radio,style});
    }
    const empty=node('p','creative-empty','Aucun style trouvé.');empty.hidden=true;empty.setAttribute('role','status');
    group.append(autoRow,grid,empty);styleView.append(searchRow,group);
-   const notesLabel=node('label','field creative-notes','Consignes visuelles'),notes=node('textarea');notes.id='creativeNotes';notes.rows=3;notes.maxLength=3000;notes.value=typeof p.creativeDirection?.notes==='string'?p.creativeDirection.notes.slice(0,3000):'';notesLabel.append(notes);s.notes=notes;
-   const paletteRow=node('div','creative-palette'),paletteLabel=node('label','check-label'),palette=node('input');palette.type='checkbox';palette.checked=false;paletteLabel.append(palette,document.createTextNode('Appliquer la palette'));s.palette=palette;
+   const notesLabel=node('label','field creative-notes'),notesTitle=node('span','feature-label','Consignes visuelles'),notes=node('textarea');notesTitle.prepend(UI.icon('pencil'));notesLabel.append(notesTitle);notes.id='creativeNotes';notes.rows=3;notes.maxLength=3000;notes.value=typeof p.creativeDirection?.notes==='string'?p.creativeDirection.notes.slice(0,3000):'';notesLabel.append(notes);s.notes=notes;
+   const paletteRow=node('div','creative-palette'),paletteLabel=node('label','check-label'),palette=node('input');palette.type='checkbox';palette.checked=false;paletteLabel.append(palette,UI.icon('palette'),document.createTextNode('Appliquer la palette'));s.palette=palette;
    paletteRow.append(paletteLabel,UI.info('Appliquer la palette','Applique uniquement les couleurs Fond et Accent du style au projet. En mode automatique, utilise le style proposé pour la demande actuelle.'));
    styleView.append(notesLabel,paletteRow);
    const sync=()=>{
@@ -160,12 +160,12 @@
    for(const ref of data.references){
     if(typeof ref.id!=='string'||typeof ref.name!=='string')continue;
     const row=node('div','tool-row creative-reference'),title=node('div','tool-title',ref.name);
-    title.append(UI.info(ref.name,typeof ref.description==='string'?ref.description:''));
+    title.prepend(UI.icon('book-open'));title.append(UI.info(ref.name,typeof ref.description==='string'?ref.description:''));
     const openRef=action('Ouvrir',async()=>{
      openRef.disabled=true;
      try{await flush();if(live(s))await api.call('reference-open',{id:ref.id});}
      finally{openRef.disabled=false;}
-    });openRef.setAttribute('aria-label','Ouvrir '+ref.name);row.append(title,openRef);referenceView.append(row);
+    },'secondary compact','external-link');openRef.setAttribute('aria-label','Ouvrir '+ref.name);row.append(title,openRef);referenceView.append(row);
    }
    if(!referenceView.childElementCount)referenceView.append(node('p','creative-empty','Aucune référence disponible.'));
    const error=node('p','creative-error');error.hidden=true;error.setAttribute('role','alert');s.error=error;

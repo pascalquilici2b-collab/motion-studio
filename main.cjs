@@ -5,6 +5,7 @@ const {initial,validate,validateMedia,sceneFromMedia,splitScene,plan,labels,atom
 const {MediaStore,FF,extensions}=require('./media.cjs');const archives=require('./archive.cjs'),audioRender=require('./audio-render.cjs');
 const Timing=require('./timing.cjs'),{StudioServices}=require('./studio-services.cjs');
 const Creative=require('./creative.cjs');
+const HardwareProfile=require('./hardware.cjs');let hardware,assistantPreparation,renderActive=false;
 const {Readable}=require('node:stream');const {Catalog}=require('./catalog.cjs');const {AssistantJob}=require('./assistant.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'studio-media',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
 app.setName('Motion Studio');
@@ -14,7 +15,7 @@ const resources=()=>app.isPackaged?process.resourcesPath:__dirname;
 const dimensions=p=>{const r=p.resolution||720;return p.format==='9:16'?[r,Math.round(r*16/9/2)*2]:p.format==='1:1'?[r,r]:[Math.round(r*16/9/2)*2,r]};
 const send=data=>{if(win&&!win.isDestroyed())win.webContents.send('update',data)};
 function save(p,revision){
- if(revision!==project.revision){const drafts=path.join(root,'conflicts');fs.mkdirSync(drafts,{recursive:true});atomic(path.join(drafts,Date.now()+'.motion'),validate(p));throw Error('Le projet a changé ailleurs. Votre brouillon est conservé dans le dossier conflicts du studio. Rechargez avant de fusionner.');}
+ if(revision!==project.revision){const drafts=path.join(root,'conflicts');fs.mkdirSync(drafts,{recursive:true});atomic(path.join(drafts,Date.now()+'-'+crypto.randomUUID()+'.motion'),validate(p));throw Error('Le projet a changé ailleurs. Votre brouillon est conservé dans le dossier conflicts du studio. Rechargez avant de fusionner.');}
  p=validateMedia(validate(p),store);p.production=Timing.options(p.production);const hist=path.join(root,'history');fs.mkdirSync(hist,{recursive:true});
  atomic(path.join(hist,`${project.revision}.json`),project);
  p.revision=project.revision+1;atomic(path.join(root,'project.json'),p);project=p;atomic(path.join(root,'timing.json'),Timing.make(p));
@@ -22,16 +23,37 @@ function save(p,revision){
  send({type:'project',revision:p.revision});return p;
 }
 function render(output){
- if(job?.state==='running'||studio?.busy())throw Error('Un export est déjà en cours');const p=validateMedia(validate(project),store),[w,h]=dimensions(p),count=Math.round(p.scenes.reduce((n,s)=>n+s.duration,0)*p.fps);renderController=new AbortController();const signal=renderController.signal;
- fs.mkdirSync(path.dirname(output),{recursive:true});const nonce=crypto.randomUUID(),temp=output+'.'+nonce+'.video.partial.mp4',mixed=output+'.'+nonce+'.partial.mp4';job={id:crypto.randomUUID(),state:'running',stage:'video',progress:0,output,revision:p.revision,frames:count};send({type:'job',job});return (async()=>{let rw,ff;
+ if(renderActive||job?.state==='running'||studio?.busy())throw Error('Un export est déjà en cours');const p=validateMedia(validate(project),store),[w,h]=dimensions(p),count=Math.round(p.scenes.reduce((n,s)=>n+s.duration,0)*p.fps);renderController=new AbortController();const signal=renderController.signal;
+ fs.mkdirSync(path.dirname(output),{recursive:true});const nonce=crypto.randomUUID(),temp=output+'.'+nonce+'.video.partial.mp4',mixed=output+'.'+nonce+'.partial.mp4';job={id:crypto.randomUUID(),state:'running',stage:'video',progress:0,output,revision:p.revision,frames:count};renderActive=true;send({type:'job',job});
+ return (async()=>{let rw,ff,ffClosed,ffDidClose=false,abort;
+ const cancelled=new Promise((_,reject)=>{abort=()=>{ff?.kill();ff?.stdin?.destroy?.();reject(Error('Export annulé'))};signal.addEventListener('abort',abort,{once:true});});cancelled.catch(()=>{});
+ const bounded=async task=>{let timer;try{return await Promise.race([task,cancelled,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Le rendu ne répond plus. Réessayez avec une scène plus courte.')),120000);})]);}finally{clearTimeout(timer)}};
  try{
-  rw=new BrowserWindow({show:false,useContentSize:true,width:Math.min(w,1920),height:Math.min(h,1080),webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}});await rw.loadFile(path.join(__dirname,'ui/render.html'));
-  const assets=p.media.map(id=>store.public(store.get(id)));await rw.webContents.executeJavaScript('window.exportProject='+JSON.stringify(p)+';window.exportPlayer=new MediaPlayer('+JSON.stringify(assets)+');const c=document.getElementById("frame");c.width='+w+';c.height='+h+';Promise.all([document.fonts.load(\'400 16px "Source Sans 3"\'),document.fonts.load(\'600 16px "Source Sans 3"\')])');
-  ff=spawn(FF(),['-y','-nostdin','-loglevel','error','-f','image2pipe','-vcodec','png','-framerate',String(p.fps),'-i','-','-an','-c:v','libx264','-preset','fast','-crf','18','-profile:v','high','-pix_fmt','yuv420p','-movflags','+faststart',temp],{windowsHide:true});let fferr='';ff.stderr.on('data',d=>fferr=(fferr+d).slice(-4000));ff.stdin.on('error',()=>{});const finished=new Promise((resolve,reject)=>{ff.on('error',reject);ff.on('close',code=>code===0?resolve():reject(Error(fferr||'Encodage interrompu')))});finished.catch(()=>{});
-  for(let i=0;i<count;i++){if(signal.aborted)throw Error('Export annulé');const pixels=await rw.webContents.executeJavaScript('(async()=>{await exportPlayer.render(document.getElementById("frame"),exportProject,'+i/p.fps+');return document.getElementById("frame").toDataURL("image/png").split(",")[1]})()');if(!ff.stdin.write(Buffer.from(pixels,'base64')))await Promise.race([once(ff.stdin,'drain'),finished]);if(i%Math.max(1,Math.floor(count/100))===0){job.progress=Math.round((i+1)/count*90);send({type:'job',job})}}
-  ff.stdin.end();await finished;job.stage='audio';job.progress=90;send({type:'job',job});await audioRender.mix(temp,mixed,p,store,{signal,onProgress:t=>{job.progress=Math.min(99,90+Math.round(t/(count/p.fps)*10));send({type:'job',job})}});if(signal.aborted)throw Error('Export annulé');fs.renameSync(mixed,output);job={...job,state:'done',progress:100};
- }catch(e){job={...job,state:signal.aborted?'cancelled':'error',error:e.message};ff?.kill()}
- finally{rw?.destroy();for(const f of [temp,mixed])if(fs.existsSync(f))try{fs.unlinkSync(f)}catch{}send({type:'job',job});atomic(path.join(root,'last-export.json'),job)}return job;})();
+  rw=new BrowserWindow({show:false,useContentSize:true,width:Math.min(w,1920),height:Math.min(h,1080),webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}});await bounded(rw.loadFile(path.join(__dirname,'ui/render.html')));
+  const assets=p.media.map(id=>store.public(store.get(id)));await bounded(rw.webContents.executeJavaScript('window.exportProject='+JSON.stringify(p)+';window.exportPlayer=new MediaPlayer('+JSON.stringify(assets)+');const c=document.getElementById("frame");c.width='+w+';c.height='+h+';Promise.all([document.fonts.load(\'400 16px "Source Sans 3"\'),document.fonts.load(\'600 16px "Source Sans 3"\')])'));
+  ff=spawn(FF(),['-y','-nostdin','-loglevel','error','-f','image2pipe','-vcodec','png','-framerate',String(p.fps),'-i','-','-an','-c:v','libx264','-preset','fast','-crf','18','-profile:v','high','-pix_fmt','yuv420p','-movflags','+faststart',temp],{windowsHide:true});
+  let fferr='';ff.stderr.on('data',d=>fferr=(fferr+d).slice(-4000));ff.stdin.on('error',()=>{});
+  ffClosed=new Promise(resolve=>{const closed=()=>{ffDidClose=true;resolve()};ff.once('close',closed);ff.once('error',()=>{if(!ff.pid)closed()});});
+  const finished=new Promise((resolve,reject)=>{ff.on('error',reject);ff.on('close',code=>code===0?resolve():reject(Error(fferr||'Encodage interrompu')))});finished.catch(()=>{});
+  for(let i=0;i<count;i++){
+   if(signal.aborted)throw Error('Export annulé');
+   const pixels=await bounded(rw.webContents.executeJavaScript('(async()=>{await exportPlayer.render(document.getElementById("frame"),exportProject,'+i/p.fps+');return document.getElementById("frame").toDataURL("image/png").split(",")[1]})()'));
+   if(!ff.stdin.write(Buffer.from(pixels,'base64')))await bounded(Promise.race([once(ff.stdin,'drain',{signal}),finished]));
+   if(i%Math.max(1,Math.floor(count/100))===0){job.progress=Math.round((i+1)/count*90);send({type:'job',job});}
+  }
+  ff.stdin.end();await bounded(finished);job.stage='audio';job.progress=90;send({type:'job',job});
+  await audioRender.mix(temp,mixed,p,store,{signal,onProgress:t=>{job.progress=Math.min(99,90+Math.round(t/(count/p.fps)*10));send({type:'job',job})}});
+  if(signal.aborted)throw Error('Export annulé');fs.renameSync(mixed,output);job={...job,state:'done',progress:100};
+ }catch(e){job={...job,state:signal.aborted?'cancelled':'error',error:e.message};ff?.kill();}
+ finally{
+  signal.removeEventListener('abort',abort);
+  if(ffClosed&&ff.exitCode===null){let timer;try{await Promise.race([ffClosed,new Promise(resolve=>{timer=setTimeout(resolve,3000);})]);}finally{clearTimeout(timer);}}
+  rw?.destroy();for(const f of [temp,mixed])if(fs.existsSync(f))try{fs.unlinkSync(f)}catch{}
+  if(ffClosed&&!ffDidClose&&ff.exitCode===null){job={...job,stopping:true};void ffClosed.then(()=>{for(const f of [temp,mixed])if(fs.existsSync(f))try{fs.unlinkSync(f)}catch{}renderActive=false;job={...job,stopping:false};send({type:'job',job});atomic(path.join(root,'last-export.json'),job);});}else renderActive=false;
+  send({type:'job',job});atomic(path.join(root,'last-export.json'),job);
+ }
+ return job;
+ })();
 }
 function mediaProtocol(request){
  try{if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405});const u=new URL(request.url),parts=u.pathname.split('/').filter(Boolean);if(u.hostname!=='asset'||parts.length!==2||!['preview','thumb','audio'].includes(parts[1])||!/^[a-f0-9]{64}$/.test(parts[0]))return new Response(null,{status:404});const file=store.file(parts[0],parts[1]),stat=fs.statSync(file);if(!stat.isFile())return new Response(null,{status:404});let start=0,end=stat.size-1,status=200;const range=request.headers.get('range');const headers={'Content-Type':{'.mp4':'video/mp4','.png':'image/png','.jpg':'image/jpeg','.wav':'audio/wav'}[path.extname(file)]||'application/octet-stream','Accept-Ranges':'bytes','Access-Control-Allow-Origin':'*','Cache-Control':'private, max-age=3600'};
@@ -55,14 +77,28 @@ function install(id){
  const script=path.join(app.isPackaged?process.resourcesPath:__dirname,'provision.ps1');
  const child=spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',script,'-Component',id],{windowsHide:true});
  const log=d=>{installJob.log=(installJob.log+d.toString()).slice(-5000);send({type:'install',job:installJob})};child.stdout.on('data',log);child.stderr.on('data',log);
- child.on('error',e=>{installJob.state='error';installJob.log=e.message;send({type:'install',job:installJob})});child.on('close',code=>{installJob.state=code===0?'done':'error';send({type:'install',job:installJob})});return installJob;
+ child.on('error',e=>{installJob.state='error';installJob.log=e.message;send({type:'install',job:installJob})});child.on('close',code=>{installJob.state=code===0?'done':'error';send({type:'install',job:installJob});void hardware?.scan(true).catch(()=>{})});return installJob;
 }
 async function action(name,data={}){
  switch(name){
  case 'get':return {...studio.snapshot(),project,labels,job,installJob,importJob:store.job,assistantJob:assistant.job,media:store.list().filter(a=>project.media.includes(a.id))};
- case 'assistant-run':{if(data.revision!==project.revision)throw Error('Le projet a changé. Relisez-le avant de créer.');const list=catalog();const selected=project.modules.map(id=>list.find(x=>x.id===id)).filter(Boolean);const skills=selected.map(s=>({id:s.id,name:s.displayName||s.name,file:skillCatalog.file(s)}));return assistant.run(project,store,skills,save,[path.join(resources(),'plugin'),skillCatalog.root],studio.assistantOptions(data,structuredClone(project)))}
+ case 'assistant-run':{
+  if(assistantPreparation||assistant.active||assistant.job?.state==='running')throw Error('Une création est déjà en cours');
+  if(data.revision!==project.revision)throw Error('Le projet a changé. Relisez-le avant de créer.');
+  const preparation={controller:new AbortController(),job:{id:crypto.randomUUID(),name:'Préparation',state:'running',stage:'hardware',progress:0}};assistantPreparation=preparation;assistant.job=preparation.job;send({type:'assistant',job:{...preparation.job}});
+  try{
+   const cancelled=new Promise((_,reject)=>preparation.controller.signal.addEventListener('abort',()=>reject(Error('Création annulée')),{once:true}));
+   const machine=await Promise.race([hardware.scan(),cancelled]);
+   if(preparation.controller.signal.aborted)throw Error('Création annulée');
+   if(data.revision!==project.revision)throw Error('Le projet a changé. Relisez-le avant de créer.');
+   const list=catalog(),selected=project.modules.map(id=>list.find(x=>x.id===id)).filter(Boolean),skills=selected.map(s=>({id:s.id,name:s.displayName||s.name,file:skillCatalog.file(s)}));
+   assistantPreparation=null;assistant.job=null;
+   return assistant.run(project,store,skills,save,[path.join(resources(),'plugin'),skillCatalog.root],{...studio.assistantOptions(data,structuredClone(project)),hardwareContext:HardwareProfile.context(machine,project.brief,plan(project.brief))});
+  }catch(e){if(!assistant.active){preparation.job.state=preparation.controller.signal.aborted?'cancelled':'error';preparation.job.error=e.message;assistant.job=preparation.job;send({type:'assistant',job:{...preparation.job}});}throw e;}
+  finally{if(assistantPreparation===preparation)assistantPreparation=null;}
+ }
  case 'assistant-job':return assistant.job;
- case 'assistant-cancel':assistant.cancel();return true;
+ case 'assistant-cancel':assistantPreparation?.controller.abort();assistant.cancel();return true;
  case 'media-list':return store.list();
  case 'media-info':{const a=store.get(data.id);return {...store.public(a),originalPath:store.file(a.id,'original'),previewPath:store.file(a.id),audioPath:a.audio?store.file(a.id,'audio'):null}}
  case 'media-frames':return store.frames(data.id,data.times);
@@ -73,7 +109,10 @@ async function action(name,data={}){
  case 'split-scene':return splitScene(data.scene,data.time,project.fps);
  case 'save':return save(data.project,data.revision);
  case 'draft':{if(!data.project||typeof data.project!=='object'||!Array.isArray(data.project.scenes))throw Error('Brouillon invalide');const drafts=path.join(root,'conflicts');fs.mkdirSync(drafts,{recursive:true});const file=path.join(drafts,Date.now()+'-'+crypto.randomUUID()+'.motion');atomic(file,data.project);return {file}}
- case 'plan':return {...plan(data.text),labels};
+ case 'plan':return {...HardwareProfile.route(plan(data.text),data.text,hardware?.peek()),labels};
+ case 'hardware-status':return hardware.scan(data.refresh===true);
+ case 'hardware-context':return HardwareProfile.context(await hardware.scan(),project.brief,plan(project.brief));
+ case 'hardware-settings':if(installJob?.state==='running'||studio.busy()||assistant.job?.state==='running')throw Error('Attendez la fin de l’opération.');return hardware.setMode(data.comfyMode);
  case 'history':return history();
  case 'restore':{if(store.job?.state==='running')throw Error('Attendez la fin de l’import avant de changer de projet.');if(!Number.isInteger(data.revision))throw Error('Révision invalide');const old=JSON.parse(fs.readFileSync(path.join(root,'history',data.revision+'.json')));return save(old,data.expectedRevision)}
  case 'tools':return toolStatus();
@@ -84,7 +123,13 @@ async function action(name,data={}){
  case 'reference-open':await shell.openExternal(Creative.reference(data.id).url);return true;
  case 'schema':return {version:2,guide:fs.readFileSync(path.join(resources(),'PROJECT-SCHEMA.md'),'utf8'),example:initial()};
  case 'skill':{const entry=catalog().find(x=>x.id===data.id);if(!entry)throw Error('Compétence inconnue');const file=skillCatalog.file(entry);return {entry,location:path.dirname(file),text:fs.readFileSync(file,'utf8')}}
- case 'render':{if(job?.state==='running')throw Error('Un export est déjà en cours');const output=path.join(root,'exports',`${Date.now()}.mp4`);void render(output);return {output,state:'running'}}
+ case 'render':{
+  if(renderActive||job?.state==='running'||studio?.busy())throw Error('Un export est déjà en cours');
+  const output=path.join(root,'exports',`${Date.now()}.mp4`),pending=render(output),ownedId=job?.id;
+  void pending.catch(error=>{if(job?.id!==ownedId)return;job={...job,state:job.state==='cancelled'?'cancelled':'error',error:String(error?.message||error)};try{send({type:'job',job})}catch{}});
+  // Surface immediate rejection while leaving the actual rendering asynchronous.
+  await Promise.race([pending,Promise.resolve()]);return {output,state:'running'};
+ }
  case 'cancel':if(job?.state==='running')renderController?.abort();return true;
  case 'connect':return {config:{mcpServers:{'motion-studio':{command:app.isPackaged?process.execPath:'node',args:[path.join(app.isPackaged?process.resourcesPath:__dirname,'bridge.cjs')],env:app.isPackaged?{ELECTRON_RUN_AS_NODE:'1'}:{}}}},root};
  default:return studio.action(name,data);
@@ -94,14 +139,14 @@ async function serve(){
  server=http.createServer(async(req,res)=>{
   res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');
   if(req.headers.origin||req.headers.authorization!==`Bearer ${token}`){res.writeHead(403);return res.end('{"error":"Accès refusé"}')}
-  try{if(req.method!=='POST'||req.url!=='/call')throw Error('Route inconnue');let chunks=[],size=0;for await(const c of req){size+=c.length;if(size>5000000)throw Error('Requête trop volumineuse');chunks.push(c)}const {name,data}=JSON.parse(Buffer.concat(chunks));if(['install','restore','connect'].includes(name))throw Error('Action réservée à l’interface');const result=await action(name,data);res.end(JSON.stringify({result}))}catch(e){res.writeHead(400);res.end(JSON.stringify({error:e.message}))}
+  try{if(req.method!=='POST'||req.url!=='/call')throw Error('Route inconnue');let chunks=[],size=0;for await(const c of req){size+=c.length;if(size>5000000)throw Error('Requête trop volumineuse');chunks.push(c)}const {name,data}=JSON.parse(Buffer.concat(chunks));if(['install','restore','connect','hardware-settings'].includes(name))throw Error('Action réservée à l’interface');const result=await action(name,data);res.end(JSON.stringify({result}))}catch(e){res.writeHead(400);res.end(JSON.stringify({error:e.message}))}
  });await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
  atomic(path.join(root,'bridge.json'),{port:server.address().port,token,pid:process.pid});
 }
 if(!app.requestSingleInstanceLock())app.quit();else{
 app.on('second-instance',()=>{win?.show();win?.focus()});
 app.whenReady().then(async()=>{
- root=app.getPath('userData');fs.mkdirSync(root,{recursive:true});store=new MediaStore(root,event=>{if(!studio?.suppressImport)send(event)});studio=new StudioServices(root,store,send,()=>project,save,resources(),()=>job?.state==='running');assistant=new AssistantJob(root,send);skillCatalog=new Catalog(resources(),root);protocol.handle('studio-media',mediaProtocol);const file=path.join(root,'project.json');
+ root=app.getPath('userData');fs.mkdirSync(root,{recursive:true});hardware=new HardwareProfile.Hardware(root,resources(),{graphics:()=>app.getGPUFeatureStatus?.()||{}});hardware.rebuild();store=new MediaStore(root,event=>{if(!studio?.suppressImport)send(event)});studio=new StudioServices(root,store,send,()=>project,save,resources(),()=>renderActive||job?.state==='running');assistant=new AssistantJob(root,send);skillCatalog=new Catalog(resources(),root);protocol.handle('studio-media',mediaProtocol);const file=path.join(root,'project.json');
  try{project=validate(JSON.parse(fs.readFileSync(file)))}catch{if(fs.existsSync(file))fs.copyFileSync(file,file+'.recovery-'+Date.now());project=initial();atomic(file,project)}
  session.defaultSession.setPermissionRequestHandler((wc,permission,cb)=>cb(false));
  win=new BrowserWindow({width:1440,height:920,minWidth:1050,minHeight:720,show:!process.env.MOTION_SMOKE&&!process.env.MOTION_TEST_HIDE,backgroundColor:'#14151a',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
@@ -109,7 +154,7 @@ app.whenReady().then(async()=>{
  ipcMain.handle('studio',async(event,name,data)=>{
   if(event.sender!==win.webContents)throw Error('Source invalide');
   if(name==='close-ready'){closingApproved=true;win.close();return true}
-  if(name==='launch'){if(!['blender','comfy','excalidraw','open-design'].includes(data.id))throw Error('Outil inconnu');spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(resources(),'launch-tools.ps1'),'-Component',data.id],{windowsHide:true});return true}
+  if(name==='launch'){if(!['blender','comfy','excalidraw','open-design'].includes(data.id))throw Error('Outil inconnu');return new Promise((resolve,reject)=>{let log='';const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(resources(),'launch-tools.ps1'),'-Component',data.id,'-ComputeMode',hardware.mode==='cpu'?'Cpu':'Auto'],{windowsHide:true});child.stdout.on('data',d=>log=(log+d).slice(-2000));child.stderr.on('data',d=>log=(log+d).slice(-2000));child.on('error',reject);child.on('close',code=>code===0?resolve(true):reject(Error(log||'Ouverture interrompue')));})}
   if(name==='setup-assistant'){const r=await dialog.showOpenDialog(win,{title:'Dossier commun des projets',properties:['openDirectory','createDirectory']});if(r.canceled)return null;return new Promise((resolve,reject)=>{const child=spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(resources(),'connect-assistants.ps1'),'-Workspace',r.filePaths[0],'-StudioExe',process.execPath,'-Resources',resources()],{windowsHide:true});let out='';child.stdout.on('data',d=>out+=d);child.stderr.on('data',d=>out+=d);child.on('error',reject);child.on('exit',code=>code===0?resolve(out):reject(Error(out)))})}
   if(name==='add-skill'){const r=await dialog.showOpenDialog(win,{title:'Dossier contenant SKILL.md',properties:['openDirectory']});return r.canceled?null:skillCatalog.add(r.filePaths[0])}
   if(name==='pick-media'){const r=await dialog.showOpenDialog(win,{title:'Importer des médias',filters:[{name:'Vidéos, images et sons',extensions},{name:'Tous les fichiers',extensions:['*']}],properties:['openFile','multiSelections']});return r.canceled?null:store.import(r.filePaths)}
@@ -122,7 +167,7 @@ app.whenReady().then(async()=>{
   if(name==='export-delivery'){const format=data?.format==='gif'?'gif':'mp4';const r=await dialog.showSaveDialog(win,{defaultPath:project.name+'.'+format,filters:[{name:format==='gif'?'Animation GIF':'Vidéo MP4',extensions:[format]}]});if(r.canceled)return null;if(studio.busy()||job?.state==='running')throw Error('Un rendu est déjà en cours.');let last;try{last=JSON.parse(fs.readFileSync(path.join(root,'last-export.json')))}catch{}if(last?.state!=='done'||last.revision!==project.revision||!fs.existsSync(last.output)){const draft=await render(path.join(root,'exports',Date.now()+'.mp4'));if(draft.state!=='done')throw Error(draft.error||'Export annulé')}return studio.deliver(data,r.filePath)}
   if(name==='reveal'){if(job?.state==='done')shell.showItemInFolder(job.output);return true}
   return action(name,data);
- });win.on('close',e=>{if(!closingApproved&&!process.env.MOTION_SMOKE){e.preventDefault();if(studio.busy()||job?.state==='running'||store.job?.state==='running'||assistant.job?.state==='running'||assistant.job?.stopping){dialog.showMessageBox(win,{type:'info',message:'Une opération est en cours. Annulez-la ou attendez sa fin avant de fermer.'});return}send({type:'closing'})}});await win.loadFile(path.join(__dirname,'ui/index.html'));await serve();
+ });win.on('close',e=>{if(!closingApproved&&!process.env.MOTION_SMOKE){e.preventDefault();if(studio.busy()||job?.state==='running'||store.job?.state==='running'||assistant.job?.state==='running'||assistant.job?.stopping){dialog.showMessageBox(win,{type:'info',message:'Une opération est en cours. Annulez-la ou attendez sa fin avant de fermer.'});return}send({type:'closing'})}});await win.loadFile(path.join(__dirname,'ui/index.html'));await serve();void hardware.scan().catch(()=>{});
  if(process.env.MOTION_SMOKE){await smoke()}
 });
 app.on('window-all-closed',()=>{server?.close();app.quit()});

@@ -115,6 +115,75 @@ console.log(JSON.stringify({lockfileVersion: lock.lockfileVersion, packages: cou
   Write-Output 'Runtime local installe. Navigateur de rendu non telecharge; rendu a verifier separement.'
  }finally{Pop-Location;$env:PATH=$previousPath}
 }
+function ComfyInstallPlan($gpus,[int]$WindowsBuild){
+ # Installation candidates only; never evidence of a working accelerator.
+ # Official sources checked 2026-12-03:
+ # https://github.com/Comfy-Org/ComfyUI/blob/master/docs/installation.md
+ # https://rocm.docs.amd.com/en/docs-10.0.0/compatibility/compatibility-matrix.html
+ # Match documented products, not a broad Radeon/series substring. The frozen ROCm
+ # matrix specifies Windows 11 25H2; unknown products/OS fall back to CPU.
+ $amdModels=@(
+  'Radeon RX 9070 XT','Radeon RX 9070 GRE','Radeon RX 9070','Radeon RX 9060 XT LP','Radeon RX 9060 XT','Radeon RX 9060','Radeon RX 9050','Radeon RX 9050 4GB',
+  'Radeon RX 7900 XTX','Radeon RX 7900 XT','Radeon RX 7900 GRE','Radeon RX 7800 XT','Radeon RX 7700 XT','Radeon RX 7700','Radeon RX 7600',
+  'Radeon PRO W7900 Dual Slot','Radeon PRO W7900','Radeon PRO W7800 48GB','Radeon PRO W7800','Radeon PRO W7700','Radeon PRO W6800','Radeon PRO V710','Radeon PRO V620',
+  'Radeon AI PRO R9700S','Radeon AI PRO R9700','Radeon AI PRO R9600D',
+  'Radeon 8065S','Radeon 8050S','Radeon 8060S','Radeon 8040S','Radeon 890M','Radeon 880M','Radeon 860M','Radeon 840M','Radeon 820M','Radeon 780M','Radeon 760M','Radeon 740M'
+ )
+ if(@($gpus | Where-Object {$_.vendor -eq 'nvidia'}).Count){return @{backend='cuda';index='https://download.pytorch.org/whl/cu130';packages=@('torch','torchvision','torchaudio')}}
+ if($WindowsBuild -ge 26200){
+  foreach($gpu in @($gpus | Where-Object {$_.vendor -eq 'amd'})){
+   $name=($gpu.name -replace '\(TM\)|\(R\)','' -replace '[^a-zA-Z0-9 ]','' -replace '^AMD\s+','' -replace '\s+Graphics$','' -replace '\s+',' ').Trim()
+   if($name -in $amdModels){return @{backend='rocm';index='https://stable.repo.amd.com/rocm/whl-next/';packages=@('torch[device-all]==2.13.0+rocm10.0.0','torchvision[device-all]==0.28.0+rocm10.0.0','torchaudio==2.11.0.2+rocm10.0.0')}}
+  }
+ }
+ if(@($gpus | Where-Object {$_.vendor -eq 'intel' -and $_.name -match '\bArc\b'}).Count){return @{backend='xpu';index='https://download.pytorch.org/whl/xpu';packages=@('torch','torchvision','torchaudio')}}
+ return @{backend='cpu';index='https://download.pytorch.org/whl/cpu';packages=@('torch','torchvision','torchaudio')}
+}
+function InstallComfy {
+ . (Join-Path $PSScriptRoot 'hardware-probe.ps1')
+ $repo=Join-Path $base 'ComfyUI';$venv=Join-Path $base 'comfy-venv';$python=Join-Path $venv 'Scripts/python.exe'
+ $lock=$null
+ try{
+  try{$lock=[IO.File]::Open((Join-Path $base 'comfy-install.lock'),'OpenOrCreate','ReadWrite','None')}catch{throw 'Une installation ComfyUI est deja en cours.'}
+  # Never pip-install over an existing user environment, even after a failed probe.
+  if(Test-Path -LiteralPath $venv){
+   if(-not(Test-Path -LiteralPath $python -PathType Leaf) -or -not(Test-Path -LiteralPath (Join-Path $repo 'main.py') -PathType Leaf)){throw 'Installation ComfyUI existante incomplete, conservee. Verifier comfy-venv et ComfyUI avant toute reinstallation.'}
+   $existing=Get-MotionHardware -ComfyPython $python -Runtime
+   if(-not $existing.comfy.available){throw ('Environnement ComfyUI existant conserve. '+$existing.comfy.error)}
+   Write-Output "Environnement ComfyUI existant conserve : $($existing.comfy.backend). Aucun paquet ou modele ajoute."
+   return
+  }
+  $hardware=Get-MotionHardware
+  $windowsBuild=0
+  try{$windowsBuild=[int](Get-CimInstance -ClassName Win32_OperatingSystem -OperationTimeoutSec 5 -ErrorAction Stop).BuildNumber}catch{}
+  $plan=ComfyInstallPlan $hardware.gpus $windowsBuild
+  Write-Output "Installation ComfyUI candidate : $($plan.backend). Le calcul sera verifie avant confirmation."
+  if(-not(Test-Path -LiteralPath (Join-Path $repo 'main.py') -PathType Leaf)){
+   if(Test-Path -LiteralPath $repo){throw 'Dossier ComfyUI existant incomplet, conserve. Verifier son contenu avant installation.'}
+   $zip=Join-Path $downloads 'ComfyUI.zip';Download 'https://github.com/Comfy-Org/ComfyUI/archive/refs/heads/master.zip' $zip
+   $stage=Join-Path $downloads ('comfy-'+[guid]::NewGuid());Expand-Archive -LiteralPath $zip -DestinationPath $stage
+   $src=@(Get-ChildItem -LiteralPath $stage -Directory)
+   if($src.Count -ne 1 -or -not(Test-Path -LiteralPath (Join-Path $src[0].FullName 'main.py'))){throw 'Archive ComfyUI incomplete'}
+   $sourcePath=[IO.Path]::GetFullPath($src[0].FullName);$targetPath=[IO.Path]::GetFullPath($repo)
+   if(-not $sourcePath.StartsWith([IO.Path]::GetFullPath($downloads)+'\',[StringComparison]::OrdinalIgnoreCase) -or $targetPath -ne (Join-Path $base 'ComfyUI')){throw 'Dossier inattendu'}
+   Move-Item -LiteralPath $sourcePath -Destination $targetPath
+  }
+  $uv=UV
+  Run $uv @('venv','--python','3.13','--no-config',$venv)
+  try{Run $uv (@('pip','install','--no-config','--python',$python,'--index-url',$plan.index)+$plan.packages)}catch{
+   if($plan.backend -eq 'cpu'){throw}
+   Write-Output 'Installation GPU non aboutie. Essai CPU dans ce nouvel environnement uniquement.'
+   Run $uv @('pip','install','--no-config','--python',$python,'--reinstall','--index-url','https://download.pytorch.org/whl/cpu','torch','torchvision','torchaudio')
+  }
+  Run $uv @('pip','install','--no-config','--python',$python,'--default-index','https://pypi.org/simple','-r',(Join-Path $repo 'requirements.txt'))
+  $verified=Get-MotionHardware -ComfyPython $python -Runtime
+  if(-not $verified.comfy.available){throw ('Installation non validee, aucun succes annonce. '+$verified.comfy.error)}
+  # Compatibility receipt only. Launch always reprobes instead of trusting this file.
+  $verified.comfy.backend | Set-Content -LiteralPath (Join-Path $base 'comfy-backend.txt')
+  WriteReceipt $repo @{component='comfy';candidate=$plan.backend;backend=$verified.comfy.backend;devices=@($verified.comfy.devices);warnings=@($verified.warnings);verification='Torch allocation, matrix multiplication and synchronization';modelsInstalled=$false}
+  Write-Output "ComfyUI : calcul $($verified.comfy.backend) verifie. Aucun modele de generation ajoute."
+ }finally{if($lock){$lock.Dispose()}}
+}
 try{
  if($CheckOnly){Write-Output "Prerequis $Component : Windows x64, reseau HTTPS, espace libre. Dossier : $base"; exit 0}
  New-Item -ItemType Directory -Force -Path $base,$downloads | Out-Null
@@ -213,27 +282,7 @@ try{
   Run $exe @('-b','--python',$setup)
  }
  'comfy'{
-  $repo=Join-Path $base 'ComfyUI'
-  if(-not(Test-Path (Join-Path $repo 'main.py'))){
-   $zip=Join-Path $downloads 'ComfyUI.zip';Download 'https://github.com/Comfy-Org/ComfyUI/archive/refs/heads/master.zip' $zip
-   $stage=Join-Path $downloads ('comfy-'+[guid]::NewGuid());Expand-Archive -LiteralPath $zip -DestinationPath $stage
-   $src=Get-ChildItem $stage -Directory | Select-Object -First 1
-   if(-not $src.FullName.StartsWith([IO.Path]::GetFullPath($downloads)+'\') -or [IO.Path]::GetFullPath($repo) -ne (Join-Path $base 'ComfyUI')){throw 'Dossier inattendu'}
-   Move-Item -LiteralPath $src.FullName -Destination $repo
-  }
-  $uv=UV;$venv=Join-Path $base 'comfy-venv';$python=Join-Path $venv 'Scripts\python.exe'
-  if(-not(Test-Path $python)){Run $uv @('venv','--python','3.13',$venv)}
-  $gpu=(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join ' '
-  if($gpu -match 'Radeon RX 9060 XT'){
-   Run $uv @('pip','install','--python',$python,'--index-url','https://stable.repo.amd.com/rocm/whl-next/','torch[device-gfx1200]==2.13.0+rocm10.0.0','torchvision==0.28.0+rocm10.0.0','torchaudio==2.11.0.2+rocm10.0.0')
-   'amd' | Set-Content (Join-Path $base 'comfy-backend.txt')
-  }else{
-   Write-Output 'Installation CPU compatible. Acceleration GPU a adapter a cette machine.'
-   Run $uv @('pip','install','--python',$python,'--index-url','https://download.pytorch.org/whl/cpu','torch','torchvision','torchaudio')
-   'cpu' | Set-Content (Join-Path $base 'comfy-backend.txt')
-  }
-  Run $uv @('pip','install','--python',$python,'-r',(Join-Path $repo 'requirements.txt'))
-  Write-Output 'ComfyUI installe. Aucun modele de generation ajoute.'
+  InstallComfy
  }
  'excalidraw'{
   $node=Node;$npm=Join-Path (Split-Path $node) 'npm.cmd';$env:PATH=(Split-Path $node)+';'+$env:PATH

@@ -28,6 +28,11 @@ async function until(predicate) {
   throw Error('Controlled asynchronous barrier was not reached');
 }
 function capture(promise) { return promise.then(value => ({value}), error => ({error})); }
+function observe(promise) {
+  const state = {settled: false};
+  state.promise = capture(promise).then(result => {Object.assign(state, result, {settled: true}); return result;});
+  return state;
+}
 
 function memoryFs() {
   const files = new Map(), dirs = new Set(), operations = [];
@@ -78,9 +83,23 @@ function memoryFs() {
   return api;
 }
 
-async function harness({realDelivery = false, failRenderLoad = false, holdRender = false} = {}) {
+async function harness({realDelivery = false, failRenderLoad = false, holdRender = false,
+  holdFrame = false, blockFFWrite = false, holdFFClose = false, stallFFKill = false,
+  failFFSpawn = false, manualTimers = false, fixedNow = null} = {}) {
   const disk = memoryFs(), root = path.resolve('C:/motion-qa-virtual/studio');
-  const h = {disk, root, events: [], qualityCalls: [], deliveryCalls: [], processCalls: [], videoCalls: [], spawnCalls: [], opened: [], revealed: [], dialogs: [], renders: [], assistantCalls: [], renderGate: deferred()};
+  const h = {disk, root, events: [], qualityCalls: [], deliveryCalls: [], processCalls: [], videoCalls: [], spawnCalls: [], opened: [], revealed: [], dialogs: [], renders: [], assistantCalls: [], renderGate: deferred(), frameGate: deferred(), children: [], windows: []};
+  const timers = new Map(); let now = 0, timerId = 0;
+  const clockSet = manualTimers ? (fn, ms = 0) => {const handle = {id: ++timerId, unref() {return this;}}; timers.set(handle, {fn, at: now + ms}); return handle;} : setTimeout;
+  const clockClear = manualTimers ? handle => timers.delete(handle) : clearTimeout;
+  h.advance = async ms => {
+    assert.ok(manualTimers); const target = now + ms; let calls = 0;
+    for (;;) {
+      const next = [...timers].filter(([, value]) => value.at <= target).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next) break;
+      assert.ok(++calls < 1000, 'Unbounded timer loop'); now = next[1].at; timers.delete(next[0]); next[1].fn(); await tick();
+    }
+    now = target; await tick();
+  };
   const seed = (name, data) => { disk.mkdirSync(path.dirname(name)); disk.writeFileSync(name, data); return name; };
   h.seed = seed;
   h.lastFile = seed(path.join(root, 'exports', 'last.mp4'), 'LAST EXPORT');
@@ -148,9 +167,16 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
     if (binary !== 'QA_FFMPEG') throw Error('QA blocked real process: ' + binary);
     h.spawnCalls.push({binary, args: [...args], options});
     const child = new EventEmitter(); child.stderr = new EventEmitter(); child.stdout = new EventEmitter(); child.stdin = new EventEmitter();
-    child.stdin.write = () => true;
-    child.stdin.end = () => { seed(args.at(-1), 'ENCODED'); queueMicrotask(() => child.emit('close', 0)); };
-    child.kill = () => { queueMicrotask(() => child.emit('close', 1)); };
+    child.pid = failFFSpawn ? undefined : 5000 + h.children.length;
+    child.exitCode = null; child.kills = []; child.writes = 0; child.ended = false;
+    child.once('close', code => {child.exitCode = code;});
+    child.stdin.write = () => {if (failFFSpawn) return false; child.writes++; seed(args.at(-1), 'PARTIAL FRAME'); return !blockFFWrite;};
+    child.stdin.end = () => { child.ended = true; seed(args.at(-1), 'ENCODED'); if (!holdFFClose) queueMicrotask(() => child.emit('close', 0)); };
+    child.kill = signal => { child.kills.push(signal || 'SIGTERM'); if (!stallFFKill) queueMicrotask(() => child.emit('close', 1)); return true; };
+    child.stdin.destroyCalls = 0;
+    child.stdin.destroy = () => {child.stdin.destroyCalls++; child.stdin.destroyed = true;};
+    h.children.push(child);
+    if (failFFSpawn) queueMicrotask(() => child.emit('error', Object.assign(Error('Encoder spawn ENOENT'), {code: 'ENOENT'})));
     return child;
   }
   const handlers = new Map();
@@ -158,7 +184,11 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
     constructor(options) {
       super(); this.options = options; this.destroyed = false;
       this.webContents = new EventEmitter();
-      Object.assign(this.webContents, {send: (_name, value) => h.events.push(clone(value)), setWindowOpenHandler() {}, executeJavaScript: async () => Buffer.from('FRAME').toString('base64')});
+      Object.assign(this.webContents, {send: (_name, value) => h.events.push(clone(value)), setWindowOpenHandler() {}, executeJavaScript: async code => {
+        if (holdFrame && code.includes('exportPlayer.render(')) {h.frameEntered = true; await h.frameGate.promise;}
+        return Buffer.from('FRAME').toString('base64');
+      }});
+      h.windows.push(this);
       if (!h.window) h.window = this;
     }
     async loadFile(file) {
@@ -191,6 +221,7 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
     './media.cjs': {MediaStore, FF: () => 'QA_FFMPEG', extensions: ['mp4', 'png'], probe: async () => { throw Error('Unexpected real delivery probe'); }, run: async () => { throw Error('Unexpected encoder run'); }},
     './production.cjs': {Production}, './assistant.cjs': {AssistantJob}, './catalog.cjs': {Catalog},
     './archive.cjs': {}, './audio-render.cjs': {mix: async (_input, output) => seed(output, 'MIXED')},
+    './hardware.cjs': {...require('../hardware.cjs'),Hardware:class {constructor(){this.mode='auto';h.hardware=this;}peek(){return this.report;}rebuild(){return this.report=require('../hardware.cjs').normalize({}, {platform:'win32',arch:'x64'}, {},[],this.mode);}async scan(){return this.rebuild();}setMode(mode){if(!['auto','cpu'].includes(mode))throw Error('Mode invalide');this.mode=mode;return this.rebuild();}}},
     './creative.cjs': require('../creative.cjs'), './quality.cjs': quality, './tool-actions.cjs': toolActions,
     './video-process.cjs': {upscaleVideo: async (input, output, options) => {
       const gate = deferred(); h.videoCalls.push({input, output, options, gate}); await gate.promise;
@@ -207,7 +238,8 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
     if (modules.has(filename)) return modules.get(filename).exports;
     const module = {exports: {}}; modules.set(filename, module);
     const context = {module, exports: module.exports, require: load, __dirname: base, __filename: path.join(base, filename),
-      Buffer, structuredClone, AbortController, URL, Response, setTimeout, clearTimeout, queueMicrotask,
+      Buffer, structuredClone, AbortController, URL, Response, setTimeout: clockSet, clearTimeout: clockClear, queueMicrotask,
+      Date: fixedNow === null ? Date : class extends Date {static now() {return fixedNow;}},
       process: {env: {MOTION_TEST_HOME: root}, pid: 123, execPath: 'C:/motion-qa-virtual/node.exe'}};
     const extra = filename === 'main.cjs' ? '\n;globalThis.qaMain={render,project:()=>project,job:()=>job,studio:()=>studio};' : '';
     vm.runInNewContext(sources[filename] + extra, context, {filename: path.join(base, filename), timeout: 2000});
@@ -555,4 +587,213 @@ test('cancelling video upscale reaches its signal and prevents import or project
   const call = h.videoCalls[0]; await h.ipc('work-cancel'); assert.equal(call.options.signal.aborted, true);
   call.gate.resolve(); await h.services.promise;
   assert.equal(h.services.job.state, 'cancelled'); assert.equal(h.store.imports.length, 0); assert.equal(h.project().revision, 7);
+});
+
+test('machine reads and preference changes leave the shared project untouched',async()=>{const h=await harness();const before=h.project();assert.equal((await h.ipc('hardware-status')).settings.comfyMode,'auto');await h.ipc('hardware-settings',{comfyMode:'cpu'});assert.equal((await h.ipc('hardware-context')).profile.comfyBackend,'cpu');assert.deepEqual(h.project(),before);});
+
+test('R06-01: cancellation during a cold hardware scan never launches a late CLI', async () => {
+  const h = await harness(), gate = deferred(), before = h.project(), report = h.hardware.rebuild();
+  h.hardware.scan = () => gate.promise;
+  const requested = observe(h.ipc('assistant-run', {revision: before.revision, provider: 'codex'}));
+  assert.equal((await h.ipc('assistant-job')).state, 'running');
+  await h.ipc('assistant-cancel'); await until(() => requested.settled);
+  assert.match(requested.error?.message || '', /annul/i); assert.equal(h.assistantCalls.length, 0);
+  gate.resolve(report); await tick();
+  assert.equal(h.assistantCalls.length, 0); assert.deepEqual(h.project(), before);
+  h.hardware.scan = async () => report;
+  await h.ipc('assistant-run', {revision: before.revision, provider: 'codex'});
+  assert.equal(h.assistantCalls.length, 1, 'A cancelled preparation must release its reservation');
+});
+
+test('R06-01: a pending preparation rejects a second request before either CLI starts', async () => {
+  const h = await harness(), gate = deferred(); h.hardware.scan = () => gate.promise;
+  const requested = observe(h.ipc('assistant-run', {revision: 7}));
+  await assert.rejects(h.ipc('assistant-run', {revision: 7}), /cours|arrêt/i);
+  assert.equal(h.assistantCalls.length, 0);
+  await h.ipc('assistant-cancel'); await until(() => requested.settled);
+  gate.resolve(h.hardware.rebuild()); await tick(); assert.equal(h.assistantCalls.length, 0);
+});
+
+test('R06-01: an edit while hardware is pending rejects the stale creation before CLI launch', async () => {
+  const h = await harness(), gate = deferred(); h.hardware.scan = () => gate.promise;
+  const requested = observe(h.ipc('assistant-run', {revision: 7}));
+  await h.edit('Edit during machine scan'); gate.resolve(h.hardware.rebuild()); await until(() => requested.settled);
+  assert.match(requested.error?.message || '', /chang/i); assert.equal(h.assistantCalls.length, 0);
+  assert.equal(h.project().name, 'Edit during machine scan'); assert.equal(h.project().revision, 8);
+});
+
+function assertCancelledRender(h, requested, output) {
+  assert.equal(requested.error, undefined); assert.equal(requested.value.state, 'cancelled');
+  assert.equal(h.disk.readFileSync(output, 'utf8'), 'USER OUTPUT');
+  assert.ok(h.windows.at(-1).destroyed, 'Owned render window must be closed');
+  assert.equal([...h.disk.files.keys()].some(name => name.startsWith(output + '.') && name.endsWith('.partial.mp4')), false);
+  assert.equal(JSON.parse(h.disk.readFileSync(path.join(h.root, 'last-export.json'))).state, 'cancelled');
+}
+test('R06-02: cancellation while loading a render window does not await load completion', async () => {
+  const h = await harness({holdRender: true, manualTimers: true});
+  const output = h.seed(path.join(h.root, 'exports', 'cancel-load.mp4'), 'USER OUTPUT');
+  const requested = observe(h.main.render(output)); await h.ipc('cancel'); await until(() => requested.settled);
+  assertCancelledRender(h, requested, output); assert.equal(h.children.length, 0);
+  h.renderGate.resolve(); await tick(); assert.equal(h.children.length, 0, 'Late load cannot start encoding');
+});
+test('R06-02: cancellation while awaiting a frame closes the owned encoder and window', async () => {
+  const h = await harness({holdFrame: true, manualTimers: true});
+  const output = h.seed(path.join(h.root, 'exports', 'cancel-frame.mp4'), 'USER OUTPUT');
+  const requested = observe(h.main.render(output)); await until(() => h.frameEntered);
+  await h.ipc('cancel'); await until(() => requested.settled);
+  assertCancelledRender(h, requested, output); assert.ok(h.children[0].kills.length > 0);
+  h.frameGate.resolve(); await tick(); assert.equal(h.children[0].writes, 0);
+});
+
+for (const stage of ['drain', 'final-encoder']) {
+  const options = stage === 'drain' ? {blockFFWrite: true} : {holdFFClose: true};
+  const entered = h => stage === 'drain' ? h.children[0]?.writes > 0 : h.children[0]?.ended;
+  test('R06-02: cancellation interrupts ' + stage + ' and preserves existing output', async () => {
+    const h = await harness({...options, manualTimers: true});
+    const output = h.seed(path.join(h.root, 'exports', stage + '.mp4'), 'USER OUTPUT');
+    const requested = observe(h.main.render(output)); await until(() => entered(h));
+    await h.ipc('cancel'); await until(() => requested.settled);
+    assert.ok(h.children[0].kills.length > 0); assertCancelledRender(h, requested, output);
+  });
+  test('R06-02: ' + stage + ' cancellation has bounded cleanup when kill gets no close event', async () => {
+    const h = await harness({...options, stallFFKill: true, manualTimers: true});
+    const output = h.seed(path.join(h.root, 'exports', stage + '-kill-stall.mp4'), 'USER OUTPUT');
+    const requested = observe(h.main.render(output)); await until(() => entered(h));
+    await h.ipc('cancel'); await tick(); assert.ok(h.children[0].kills.length > 0);
+    await h.advance(3000); await until(() => requested.settled);
+    assertCancelledRender(h, requested, output); assert.equal(h.children[0].exitCode, null, 'A kill request is not a close event');
+    assert.equal(requested.value.stopping, true); assert.equal(h.main.job().stopping, true);
+    assert.ok(h.children[0].stdin.destroyCalls > 0, 'Abort also closes the input pipe');
+    assert.throws(() => h.main.render(path.join(h.root, 'exports', 'still-owned.mp4')), /cours|arrêt/i);
+    await assert.rejects(h.ipc('quality-run', {mediaId: VIDEO}), /cours|opération/i);
+    assert.equal(h.qualityCalls.length, 0, 'Services must honor the main renderer lock too');
+    const partial = h.spawnCalls[0].args.at(-1); h.seed(partial, 'LATE ENCODER BYTES');
+    h.children[0].emit('close', 1); await tick();
+    assert.equal(h.main.job().state, 'cancelled'); assert.equal(h.main.job().stopping, false);
+    assert.equal(h.disk.existsSync(partial), false, 'Late close replays cleanup of the owned partial');
+    assert.equal(h.services.busy(), false);
+    const retryOutput = path.join(h.root, 'exports', stage + '-retry.mp4');
+    const retry = observe(h.main.render(retryOutput));
+    await until(() => stage === 'drain' ? h.children[1]?.writes > 0 : h.children[1]?.ended);
+    if (stage === 'drain') h.children[1].stdin.emit('drain'); else h.children[1].emit('close', 0);
+    await until(() => retry.settled);
+    assert.equal(retry.value.state, 'done'); assert.equal(retry.value.output, retryOutput);
+    assert.equal(h.disk.readFileSync(retryOutput, 'utf8'), 'MIXED');
+  });
+  test('R06-02: silent ' + stage + ' times out without user cancellation', async () => {
+    const h = await harness({...options, manualTimers: true});
+    const output = h.seed(path.join(h.root, 'exports', stage + '-timeout.mp4'), 'USER OUTPUT');
+    const requested = observe(h.main.render(output)); await until(() => entered(h));
+    await h.advance(120000); await until(() => requested.settled);
+    assert.equal(requested.value.state, 'error'); assert.match(requested.value.error, /répond|délai/i);
+    assert.ok(h.children[0].kills.length > 0); assert.equal(h.disk.readFileSync(output, 'utf8'), 'USER OUTPUT');
+    assert.ok(h.windows.at(-1).destroyed);
+  });
+}
+
+test('R06-02: cleanup keeps ownership until it settles, preventing overlapping render jobs', async () => {
+  const h = await harness({blockFFWrite: true, stallFFKill: true, manualTimers: true});
+  const requested = observe(h.main.render(path.join(h.root, 'exports', 'first.mp4'))); let second;
+  try {
+    await until(() => h.children[0]?.writes > 0); await h.ipc('cancel'); await tick();
+    assert.equal(requested.settled, false, 'The controlled child has not closed and cleanup is pending');
+    assert.throws(() => {second = observe(h.main.render(path.join(h.root, 'exports', 'second.mp4')));}, /cours|arrêt/i);
+  } finally {
+    await tick(); for (const child of h.children) if (child.exitCode === null) child.emit('close', 1);
+    await h.advance(3000); await requested.promise; if (second) await second.promise;
+  }
+});
+
+test('R06-02: an error from a live PID cannot masquerade as encoder closure', async () => {
+  const h = await harness({blockFFWrite: true, stallFFKill: true, manualTimers: true});
+  const requested = observe(h.main.render(path.join(h.root, 'exports', 'kill-error.mp4')));
+  await until(() => h.children[0]?.writes > 0); await h.ipc('cancel');
+  const child = h.children[0]; assert.ok(child.pid);
+  child.emit('error', Object.assign(Error('kill EPERM'), {code: 'EPERM'}));
+  await tick(); await h.advance(3000); await until(() => requested.settled);
+  assert.equal(requested.value.state, 'cancelled'); assert.equal(requested.value.stopping, true);
+  assert.equal(child.exitCode, null); assert.equal(h.services.busy(), true);
+  assert.throws(() => h.main.render(path.join(h.root, 'exports', 'premature-retry.mp4')), /cours|arrêt/i);
+  child.emit('close', 1); await tick();
+  assert.equal(h.main.job().stopping, false); assert.equal(h.services.busy(), false);
+});
+
+test('R06-02: spawn failure without a PID releases the renderer reservation', async () => {
+  const h = await harness({failFFSpawn: true, stallFFKill: true, manualTimers: true});
+  const requested = observe(h.main.render(path.join(h.root, 'exports', 'spawn-error.mp4')));
+  await until(() => requested.settled);
+  assert.equal(h.children[0].pid, undefined); assert.equal(requested.value.state, 'error');
+  assert.match(requested.value.error, /ENOENT/); assert.notEqual(requested.value.stopping, true);
+  assert.equal(h.services.busy(), false);
+  const retry = observe(h.main.render(path.join(h.root, 'exports', 'spawn-retry.mp4')));
+  await until(() => retry.settled); assert.equal(h.children.length, 2);
+});
+
+test('R06-02 IPC: render refuses a stopping encoder after bounded cleanup and permits retry after close', async () => {
+  const h = await harness({blockFFWrite: true, stallFFKill: true, manualTimers: true});
+  const started = await h.ipc('render'); assert.equal(started.state, 'running');
+  await until(() => h.children[0]?.writes > 0);
+  const firstId = h.main.job().id;
+  await h.ipc('cancel'); await tick(); await h.advance(3000);
+  await until(() => h.main.job().stopping === true);
+  assert.equal(h.main.job().state, 'cancelled');
+  await assert.rejects(h.ipc('render'), /cours|arrêt/i);
+  assert.equal(h.children.length, 1); assert.equal(h.main.job().id, firstId);
+  h.children[0].emit('close', 1); await until(() => h.main.job().stopping === false);
+  const retry = await h.ipc('render'); assert.equal(retry.state, 'running');
+  await until(() => h.children[1]?.writes > 0);
+  h.children[1].stdin.emit('drain'); await until(() => h.main.job().state === 'done');
+  assert.notEqual(h.main.job().id, firstId); assert.equal(h.disk.readFileSync(retry.output, 'utf8'), 'MIXED');
+});
+
+test('R06-02 IPC: render rejects an active service before acknowledging or opening a window', async () => {
+  const h = await harness(); await h.ipc('quality-run', {mediaId: VIDEO});
+  const windows = h.windows.length;
+  try {
+    await assert.rejects(h.ipc('render'), /cours/i);
+    assert.equal(h.windows.length, windows); assert.equal(h.children.length, 0); assert.equal(h.main.job(), null);
+  } finally {await h.completeQuality();}
+});
+
+test('R06-02 IPC: invalid project rejects before any render job is created', async () => {
+  const h = await harness(); h.main.project().scenes = [];
+  const writes = h.disk.operations.length;
+  await assert.rejects(h.ipc('render'), /Projet invalide/i);
+  assert.equal(h.main.job(), null); assert.equal(h.children.length, 0); assert.equal(h.windows.length, 1);
+  assert.equal(h.disk.operations.length, writes);
+});
+
+test('R06-02 IPC: missing media rejects before a false running acknowledgement', async () => {
+  const h = await harness(); h.store.get = () => {throw Error('Selected media is unavailable');};
+  await assert.rejects(h.ipc('render'), /Selected media is unavailable/);
+  assert.equal(h.main.job(), null); assert.equal(h.children.length, 0); assert.equal(h.windows.length, 1);
+});
+
+test('R06-02 IPC: an output-directory setup failure rejects the request without starting encoding', async () => {
+  const h = await harness(), mkdir = h.disk.mkdirSync;
+  h.disk.mkdirSync = (name, ...args) => {if (path.resolve(name) === path.join(h.root, 'exports')) throw Error('Output directory denied'); return mkdir(name, ...args);};
+  await assert.rejects(h.ipc('render'), /Output directory denied/);
+  assert.equal(h.main.job(), null); assert.equal(h.children.length, 0); assert.equal(h.windows.length, 1);
+});
+
+test('R06-02 IPC: a late result-persistence rejection is caught and reported on its owned job', async () => {
+  const h = await harness({holdRender: true, manualTimers: true}), write = h.disk.writeFileSync;
+  h.disk.writeFileSync = (name, ...args) => {if (path.resolve(name) === path.join(h.root, 'last-export.json.tmp')) throw Error('Result persistence denied'); return write(name, ...args);};
+  const started = await h.ipc('render'); assert.equal(started.state, 'running');
+  const id = h.main.job().id;
+  h.renderGate.reject(Error('Render load failed'));
+  await until(() => h.main.job().error === 'Result persistence denied'); await tick();
+  assert.equal(h.main.job().id, id); assert.equal(h.main.job().state, 'error');
+  assert.equal(h.events.filter(event => event.type === 'job').at(-1).job.error, 'Result persistence denied');
+  assert.equal(h.services.busy(), false); assert.ok(h.windows.at(-1).destroyed);
+});
+
+test('R06-03: two stale saves in the same millisecond preserve both distinct conflict drafts', async () => {
+  const h = await harness({fixedNow: 1700000000000}), stale = h.project();
+  await h.edit('CURRENT MUST SURVIVE');
+  for (const name of ['Draft A', 'Draft B']) await assert.rejects(h.ipc('save', {project: {...clone(stale), name}, revision: stale.revision}), /chang|conflit/i);
+  const dir = path.join(h.root, 'conflicts'), files = h.disk.readdirSync(dir);
+  assert.equal(files.length, 2);
+  assert.deepEqual(files.map(name => JSON.parse(h.disk.readFileSync(path.join(dir, name))).name).sort(), ['Draft A', 'Draft B']);
+  assert.equal(h.project().name, 'CURRENT MUST SURVIVE'); assert.equal(h.project().revision, 8);
 });

@@ -240,3 +240,7 @@ test('v4 notifications cannot orphan the process; immediate cancellation prevent
  const h=harness({notify:()=>{throw Error('UI observer failed')}});h.run({provider:'codex'});h.finish();assert.equal(h.job.job.state,'done');assert.equal(h.job.active,null);
  const cancel=harness({notify:(event,job)=>{if(event.job.state==='running')job.cancel()}});cancel.run({provider:'codex'});assert.equal(cancel.job.job.state,'cancelled');assert.equal(cancel.calls.length,0);assert.equal(cancel.job.active,null);
 });
+
+for(const provider of ['claude','codex'])test('hardware profile reaches '+provider+' in both creation modes',()=>{
+ for(const mode of ['edit','html']){const h=harness();const hardwareContext={profile:{comfyBackend:'rocm',lowVram:true},rules:['No model supplied']};if(mode==='html')h.runHTML(provider,{hardwareContext});else h.run({provider,hardwareContext});assert.ok(h.children[0].prompt.includes('rocm'));assert.ok(h.children[0].prompt.includes('No model supplied'));h.finish(mode==='html'?html:undefined);}
+});

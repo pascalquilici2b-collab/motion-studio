@@ -4,7 +4,9 @@ Application Windows de montage et de motion design, commune à Claude Code et Co
 
 **[Télécharger la dernière version](https://github.com/pascalquilici2b-collab/motion-studio/releases/latest)** · [Guide](GUIDE.md) · [Publication](PUBLISHING.md)
 
-La version 0.5 ajoute huit directions visuelles pour Claude et Codex, des consignes conservées dans les projets partagés, les aides de mouvement musical et deux compétences pour le rythme et le jeu des personnages. Les huit ressources étudiées sont accessibles dans Styles → Références ; [détail des choix d’intégration](docs/REFERENCES-0.5.md).
+La version 0.6 ajoute le diagnostic du PC, un choix de calcul ComfyUI vérifié, des icônes cohérentes et plusieurs corrections d’import, de sauvegarde et d’annulation. Voir [la configuration matérielle](HARDWARE.md) et [la revue](docs/REVIEW-0.6.md).
+
+La version 0.5 a ajouté huit directions visuelles pour Claude et Codex, des consignes conservées dans les projets partagés, les aides de mouvement musical et deux compétences pour le rythme et le jeu des personnages. Les huit ressources étudiées sont accessibles dans Styles → Références ; [détail des choix d’intégration](docs/REFERENCES-0.5.md).
 
 ## Installer
 1. Télécharger **[Motion-Studio-Setup.exe](https://github.com/pascalquilici2b-collab/motion-studio/releases/latest/download/Motion-Studio-Setup.exe)**. Aucun compte GitHub n’est nécessaire.

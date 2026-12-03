@@ -5,7 +5,7 @@ description: Créer, monter, ajuster, analyser et exporter des animations dans M
 
 # Motion Studio
 
-1. Appeler studio_get_project. project.modules est la sélection active ; moduleOverrides conserve les ajouts et retraits manuels. studio_plan propose un choix pour un nouveau brief, sans annuler ces exceptions.
+1. Appeler studio_machine et studio_execution_profile pour le matériel, les moteurs vérifiés et les limites de ce PC. Respecter les choix manuels, les programmes absents et les capacités inconnues. CUDA/ROCm/XPU ne prouvent ni Vulkan ni Cycles. Aucun modèle génératif n’est fourni par le diagnostic. Appeler studio_get_project. project.modules est la sélection active ; moduleOverrides conserve les ajouts et retraits manuels. studio_plan propose un choix pour un nouveau brief, sans annuler ces exceptions.
 2. Lire uniquement les compétences sélectionnées avec studio_read_skill. Les cases cochées sont déjà autorisées. Respecter le moteur demandé ; ne jamais recharger une compétence retirée au seul motif que le routeur la recommande. Les références locales sont dans location. studio_catalog inclut les compétences personnelles importées dans l’app.
 Avant toute création, lire studio_creative_direction : creativeDirection.styleId contient le choix manuel ou auto, notes les consignes visuelles. Le style guide la prochaine création ; il ne filtre pas les médias existants. studio_creative_catalog liste les huit directions originales et les références externes. Garder la palette actuelle du projet ; ne pas remplacer un choix manuel par une suggestion. Les références ne sont pas téléchargées automatiquement.
 

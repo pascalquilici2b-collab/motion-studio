@@ -1,4 +1,4 @@
-# Motion Studio 0.5
+# Motion Studio 0.6
 
 ## Démarrer
 Installer Motion-Studio-Setup.exe depuis la dernière version GitHub sur Windows x64. L’application inclut les moteurs de lecture, conversion, HEIC et export ; aucun FFmpeg système n’est requis. Ouvrir Motion Studio depuis le bureau.
@@ -37,6 +37,9 @@ Vérifiés avec des fichiers réels : MP4 H.264/AAC, MOV HEVC avec rotation, Web
 Le sélecteur accepte aussi M4V, MKV, MTS, M2TS, TS, MPEG/MPG, WMV, FLV, 3GP, MXF, OGV, BMP, AVIF, M4A, AAC, AIFF/AIF, FLAC, OGG, OPUS et WMA. La lecture dépend du codec contenu dans le fichier ; l’extension ne garantit pas à elle seule sa compatibilité. Les formats non décodables produisent une erreur explicite. Une photo HEIC est importée comme image fixe ; la vidéo d’une Live Photo peut être importée séparément.
 
 Les proxies vidéo sont normalisés en H.264 SDR, jusqu’à 3840 pixels sur le grand côté. Les originaux restent inclus et intacts. Limites actuelles : 500 plans, 100 pistes audio, 500 calques, 4 heures de montage, 100 fichiers par import. Les calques vidéo imbriqués et l’édition universelle du code externe ne sont pas encore des fonctions de cette version.
+
+## Configuration du PC
+Atelier > Configuration détecte processeur, mémoire, espace libre, cartes graphiques et moteurs de calcul. Automatique adapte ComfyUI après un essai du moteur installé ; Processeur force son mode CPU au prochain lancement. Les limites et détails restent dans les infobulles. Les compétences proposées tiennent compte des programmes absents et respectent les cases manuelles. Aucun modèle génératif n’est téléchargé par le diagnostic. Les réglages de ce PC restent hors des projets partagés. Voir HARDWARE.md.
 
 ## Outils complémentaires
 Atelier permet d’ouvrir ou d’installer Blender avec son connecteur, ComfyUI, Excalidraw et Open Design. Les installations préparent les composants manquants depuis leurs éditeurs, avec accès Internet et plusieurs Go libres. Les modèles ComfyUI restent à ajouter. Ces logiciels s’ouvrent séparément. Après une nouvelle installation, relancer Configurer le dossier pour ajouter les connecteurs disponibles.

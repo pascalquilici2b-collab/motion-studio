@@ -261,7 +261,7 @@ test('assistant regression: cancellation settles even if kill fails and close ne
 });
 
 test('wiring read only: main checks launch revision and save revision before persistence',()=>{
-  const branch=mainSource.match(/case 'assistant-run':\{([^\n]+)\}/)?.[1];assert.ok(branch);
+  const branch=mainSource.split("case 'assistant-run':{")[1]?.split("case 'assistant-cancel':")[0];assert.ok(branch);
   assert.ok(branch.indexOf('data.revision!==project.revision')<branch.indexOf('assistant.run('));
   assert.match(branch,/project\.modules\.map/);assert.match(branch,/skillCatalog\.file\(s\)/);
   assert.match(branch,/assistant\.run\(project,store,skills,save,/);
@@ -269,7 +269,7 @@ test('wiring read only: main checks launch revision and save revision before per
   assert.match(save,/revision!==project\.revision/);assert.match(save,/conflicts/);
   assert.ok(save.indexOf('revision!==project.revision')<save.indexOf("'project.json'"));
   assert.ok(save.indexOf('validateMedia(validate(p),store)')<save.indexOf("'project.json'"));
-  assert.match(mainSource,/case 'assistant-cancel':assistant\.cancel\(\)/);
+  assert.match(mainSource,/case 'assistant-cancel':[^\n]*assistant\.cancel\(\)/);
   assert.match(mainSource,/r\.canceled\?null:skillCatalog\.add\(r\.filePaths\[0\]\)/);
 });
 

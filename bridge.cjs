@@ -2,6 +2,8 @@
 const fs=require('node:fs'),path=require('node:path'),readline=require('node:readline');
 const home=process.env.MOTION_TEST_HOME||path.join(process.env.APPDATA||path.join(require('node:os').homedir(),'.config'),'Motion Studio');
 const definitions=[
+ ['studio_machine','Détecter le matériel, les moteurs disponibles et les limites de ce PC, sans installer ni changer de projet.','hardware-status',{}],
+ ['studio_execution_profile','Lire le profil matériel et le moteur conseillé pour la demande actuelle.','hardware-context',{}],
  ['studio_creative_catalog','Lister les directions visuelles intégrées et les références externes.','creative-catalog',{}],
  ['studio_creative_direction','Lire la direction visuelle du projet et ses règles, avec priorité au choix manuel.','creative-context',{}],
  ["studio_timing","Lire l’horloge du montage en images et la grille des temps.","timing",{}],
@@ -37,9 +39,12 @@ const definitions=[
  ['studio_cancel_render','Annuler le rendu en cours.','cancel',{}],
  ['studio_tools','Vérifier les composants installés.','tools',{}]
 ];
-async function call(name,data){const cfg=JSON.parse(fs.readFileSync(path.join(home,'bridge.json'),'utf8'));const r=await fetch(`http://127.0.0.1:${cfg.port}/call`,{method:'POST',headers:{Authorization:'Bearer '+cfg.token,'Content-Type':'application/json'},body:JSON.stringify({name,data}),signal:AbortSignal.timeout(30000)});const b=await r.json();if(!r.ok)throw Error(b.error);return b.result}
+async function call(name,data){const cfg=JSON.parse(fs.readFileSync(path.join(home,'bridge.json'),'utf8'));const r=await fetch(`http://127.0.0.1:${cfg.port}/call`,{method:'POST',headers:{Authorization:'Bearer '+cfg.token,'Content-Type':'application/json'},body:JSON.stringify({name,data}),signal:AbortSignal.timeout(name==='hardware-status'||name==='hardware-context'?150000:30000)});const b=await r.json();if(!r.ok)throw Error(b.error);return b.result}
 async function processMessage(m){
+ if(!m||typeof m!=='object'||Array.isArray(m)||m.jsonrpc!=='2.0'||typeof m.method!=='string'||(m.id!==undefined&&m.id!==null&&typeof m.id!=='string'&&!(typeof m.id==='number'&&Number.isFinite(m.id)))){writeError(null,-32600,'Invalid Request');return;}
  if(m.id===undefined)return;
+ if(m.params!==undefined&&(!m.params||typeof m.params!=='object'||Array.isArray(m.params))){writeError(m.id,-32602,'Invalid params');return;}
+ if(m.method==='initialize'&&typeof m.params?.protocolVersion!=='string'||m.method==='tools/call'&&(typeof m.params?.name!=='string'||m.params.arguments!==undefined&&(!m.params.arguments||typeof m.params.arguments!=='object'||Array.isArray(m.params.arguments)))){writeError(m.id,-32602,'Invalid params');return;}
  let result;try{
  if(m.method==='initialize')result={protocolVersion:m.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'motion-studio',version:JSON.parse(fs.readFileSync(path.join(__dirname,'plugin','.claude-plugin','plugin.json'),'utf8')).version},instructions:'Commencer par studio_get_project. Respecter modules et moduleOverrides. Lire studio_creative_direction pour la direction visuelle ; conserver les choix manuels. Lister les médias avec studio_media ; analyser leurs images avec studio_media_frames. Charger uniquement les compétences sélectionnées via studio_read_skill. Mettre à jour ce projet commun ; ne pas créer un studio parallèle.'};
  else if(m.method==='ping')result={};
@@ -49,4 +54,5 @@ async function processMessage(m){
  process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\n');
  }catch(e){process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,error:{code:-32603,message:e.message}})+'\n')}
 }
-readline.createInterface({input:process.stdin}).on('line',line=>{try{processMessage(JSON.parse(line))}catch{}});
+function writeError(id,code,message){process.stdout.write(JSON.stringify({jsonrpc:'2.0',id,error:{code,message}})+'\n');}
+readline.createInterface({input:process.stdin}).on('line',line=>{let message;try{message=JSON.parse(line);}catch{writeError(null,-32700,'Parse error');return;}void processMessage(message).catch(()=>writeError(message?.id??null,-32603,'Internal error'));});
