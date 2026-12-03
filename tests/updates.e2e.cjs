@@ -5,13 +5,13 @@ const {_electron}=require('playwright'),fs=require('node:fs'),path=require('node
  if(!process.env.MOTION_EXE)throw Error('MOTION_EXE must identify the packaged app');
  const root=path.resolve(__dirname,'..'),data=path.join(root,'qa','updates-'+Date.now());fs.mkdirSync(data,{recursive:true});
  const payload=Buffer.from('NON EXECUTABLE UPDATE TEST\n'.repeat(40000)),sha=crypto.createHash('sha512').update(payload).digest('base64');
- let badHash=false,requests=0,downloadRequests=0;
+ let badHash=false,holdDownload=true,requests=0,downloadRequests=0;
  const server=http.createServer((req,res)=>{
   const url=new URL(req.url,'http://127.0.0.1');requests++;
   if(url.pathname==='/latest.yml'){res.setHeader('Content-Type','text/yaml');const sha512=badHash?Buffer.alloc(64).toString('base64'):sha;res.end(JSON.stringify({version:'99.0.0',files:[{url:'Motion-Studio-Setup.exe',sha512,size:payload.length}],path:'Motion-Studio-Setup.exe',sha512,releaseDate:new Date().toISOString()}));return;}
   if(url.pathname!=='/Motion-Studio-Setup.exe'){res.writeHead(404);res.end();return;}
-  downloadRequests++;res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':payload.length});let offset=0;
-  const timer=setInterval(()=>{if(offset>=payload.length){clearInterval(timer);res.end();return;}res.write(payload.subarray(offset,offset+16384));offset+=16384},15);res.on('close',()=>clearInterval(timer));
+  const hold=holdDownload;downloadRequests++;res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':payload.length});let offset=0;
+  const timer=setInterval(()=>{if(hold&&offset>=16384)return;if(offset>=payload.length){clearInterval(timer);res.end();return;}res.write(payload.subarray(offset,offset+16384));offset+=16384},15);res.on('close',()=>clearInterval(timer));
  });await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const env={...process.env,MOTION_TEST_HOME:data,MOTION_TEST_HIDE:'1'};delete env.ELECTRON_RUN_AS_NODE;
  let app;
@@ -34,9 +34,11 @@ const {_electron}=require('playwright'),fs=require('node:fs'),path=require('node
   assert.equal((await call('update-check')).state,'available');assert.equal(downloadRequests,0);
   await page.getByRole('button',{name:/Mises? à jour|Mise à jour disponible/}).first().click();
   await page.getByRole('button',{name:'Télécharger',exact:true}).click();
+  for(let i=0;i<200&&downloadRequests===0;i++)await new Promise(r=>setTimeout(r,25));
+  assert.ok(downloadRequests>0,'cancellation must interrupt a real response');
   await page.locator('#modal').getByRole('button',{name:'Annuler',exact:true}).click();
   await page.waitForFunction(async()=> (await studio.call('update-status')).state==='available');assert.equal(fs.existsSync(path.join(data,'install-request.json')),false);
-  console.log('Cancellation passed');
+  holdDownload=false;console.log('Cancellation passed');
   badHash=true;await call('update-check');assert.equal((await call('update-download')).state,'error');assert.equal(fs.existsSync(path.join(data,'install-request.json')),false);
   console.log('Checksum refusal passed');
   badHash=false;await call('update-check');assert.equal((await call('update-download')).state,'ready');
