@@ -42,22 +42,65 @@ function harness(settings={}){
  const setTimer=(fn,ms)=>{const id=++timerSequence;timers.set(id,{fn,at:now+ms});return {id,unref(){return this}}};
  const clearTimer=token=>timers.delete(token?.id??token);
  async function advance(ms){const target=now+ms;let steps=0;await flush();for(;;){const entry=[...timers].filter(([,t])=>t.at<=target).sort((a,b)=>a[1].at-b[1].at)[0];if(!entry)break;assert.ok(++steps<1000,'virtual timer loop');now=entry[1].at;timers.delete(entry[0]);entry[1].fn();await flush()}now=target;await flush()}
+ function screenshotPng(width,height){
+  // Only header validation and byte comparisons are exercised here. FFmpeg is
+  // mocked; actual PNG decoding/pixels remain the responsibility of e2e.
+  const payload=Buffer.from(settings.stateful?'frame-'+frameCalls:'constant frame'),png=Buffer.alloc(33+payload.length);
+  Buffer.from('89504e470d0a1a0a','hex').copy(png);png.writeUInt32BE(13,8);png.write('IHDR',12,'ascii');
+  png.writeUInt32BE(settings.pngWidth??width,16);png.writeUInt32BE(settings.pngHeight??height,20);png[24]=8;png[25]=6;payload.copy(png,33);
+  if(settings.pngBadSignatureAt!==undefined)png[settings.pngBadSignatureAt]^=255;
+  if(settings.pngBadIHDR)png.write('IDAT',12,'ascii');
+  return settings.pngTruncated?png.subarray(0,20):png;
+ }
  class FakeWindow{
-  constructor(options){this.options={...options,webPreferences:{...options.webPreferences}};this.destroyed=false;this.webContents={
+  constructor(options){this.options={...options,webPreferences:{...options.webPreferences}};this.destroyed=false;this.index=windows.length;this.renderedFrame=0;this.debuggerAttached=false;
+   operations.push({type:'window-create',window:this.index});this.webContents={
    setWindowOpenHandler:fn=>{this.openHandler=fn},on(){},
+   debugger:{
+    attach:version=>{
+     assert.equal(this.url,'about:blank','renderer initialization must finish before debugger attachment');
+     operations.push({type:'debugger-attach',window:this.index,version});
+     if(settings.cdpAttachError)throw Error('CDP attach failed');
+     assert.equal(version,'1.3');this.debuggerAttached=true;
+    },
+    sendCommand:async(method,params)=>{
+     assert.ok(!this.destroyed&&this.debuggerAttached,'CDP requires a live attached window');
+     operations.push({type:'cdp-command',window:this.index,method,params:clone(params),frame:this.renderedFrame});
+     assert.equal(method,'Emulation.setDeviceMetricsOverride','CDP is reserved for viewport metrics');
+     assert.equal(this.url,'about:blank');
+     if(settings.metricsGate)await settings.metricsGate.promise;
+     if(settings.cdpMetricsError)throw Error('CDP metrics failed');
+     this.metrics=clone(params);operations.push({type:'metrics-ready',window:this.index});return {};
+    }
+   },
    executeJavaScript:async script=>{
     if(this.destroyed)throw Error('window destroyed');
-    if(script.includes('window.__ready'))return true;
+    if(script.includes('window.__ready')){this.ready=true;operations.push({type:'page-ready',window:this.index});return true;}
     if(script.includes('getBoundingClientRect'))return {frame:0,hero:{x:0,y:0,width:2,height:2},source:'DOM',texts:[]};
     frameCalls++;
     if(settings.frameError&&children.at(-1)?.writes.length)throw Error('frame failed');
-    return undefined;
+    if(settings.frameGate)await settings.frameGate.promise;
+    this.renderedFrame=frameCalls;operations.push({type:'frame-ready',window:this.index,frame:frameCalls});return undefined;
    },
-   capturePage:async()=>({getSize:()=>({width:2,height:2}),toPNG:()=>Buffer.from(settings.stateful?'frame-'+frameCalls:'constant frame')})
+   capturePage:async rect=>{
+    assert.ok(!this.destroyed&&this.url?.endsWith('/film.html')&&this.ready&&this.renderedFrame,'native capture requires a completed renderAt on the ready film');
+    operations.push({type:'capture',window:this.index,rect:clone(rect),frame:this.renderedFrame});
+    if(settings.captureGate)await settings.captureGate.promise;
+    if(settings.captureError||(settings.captureErrorAfterWrite&&children.at(-1)?.writes.length))throw Error('Native capture failed');
+    const png=screenshotPng(rect.width,rect.height);
+    return {getSize:()=>({width:rect.width,height:rect.height}),toPNG:()=>Buffer.from(png)};
+   }
   };windows.push(this)}
-  async loadURL(url){this.url=url}
+  setContentSize(width,height){operations.push({type:'content-size',window:this.index,width,height});this.contentSize={width,height}}
+  async loadURL(url){
+   operations.push({type:'load-start',window:this.index,url});
+   assert.ok(this.contentSize,'native content size must be set before navigation');
+   if(url==='about:blank'){if(settings.blankGate)await settings.blankGate.promise;}
+   else assert.ok(this.metrics,'device metrics must finish before film navigation');
+   this.url=url;operations.push({type:'load-ready',window:this.index,url});
+  }
   isDestroyed(){return this.destroyed}
-  destroy(){this.destroyed=true}
+  destroy(){this.destroyed=true;this.debuggerAttached=false;operations.push({type:'window-destroy',window:this.index})}
  }
  function spawn(binary,args,options){
   assert.equal(binary,'fixture-ffmpeg');assert.notEqual(options.shell,true);
@@ -87,7 +130,7 @@ function harness(settings={}){
  const production=new module.exports.Production(root,{file(){throw Error('Unexpected media access')}},event=>events.push(clone(event)));
  directories.add(dir);
  put(previousOutput,'PREVIOUS VALID VIDEO');
- const original={id,name:'Fixture film',createdAt:'2026-01-01T00:00:00Z',revision:7,media:[],timing:{frames:3,fps:24,duration:3/24,width:2,height:2,heroMinWidth:0,loop:false},score:[],state:'rendered',output:previousOutput};
+ const original={id,name:'Fixture film',createdAt:'2026-01-01T00:00:00Z',revision:7,media:[],timing:{frames:3,fps:24,duration:3/24,width:settings.width??2,height:settings.height??2,heroMinWidth:0,loop:false},score:[],state:'rendered',output:previousOutput};
  put(manifest,JSON.stringify(original));put(path.join(dir,'film.html'),'<html></html>');put(path.join(dir,'timing.json'),JSON.stringify(original.timing));
  const snapshot=()=>clone(JSON.parse(read(manifest)));
  return {production,id,dir,settings,files,operations,children,windows,servers,sessions,events,timers,advance,flush,previousOutput,original,snapshot,
@@ -158,4 +201,93 @@ test('production VM: failed-frame cleanup blocks restarts until actual close; la
 
 test('production VM: a failed seek never starts FFmpeg or publishes a movie',async()=>{
  const h=harness({stateful:true}),run=h.start();await flush();assert.equal(run.status,'fulfilled');assert.equal(h.production.job.state,'error');assert.match(h.production.job.error,/seek/);assert.equal(h.children.length,0);assert.equal(h.qualityCalls,0);h.preserved();
+});
+
+for(const [width,height] of [[2,2],[1280,720],[1920,1080],[3840,2160],[2160,3840]])test(`production VM: hybrid viewport ${width}x${height} uses native rectangular capture`,async()=>{
+ const h=harness({width,height}),run=h.start();await flush();
+ assert.equal(run.status,'fulfilled');assert.equal(h.production.job.state,'done',h.production.job.error);
+ const position=predicate=>h.operations.findIndex(predicate);
+ const sized=position(op=>op.type==='content-size'),blankStart=position(op=>op.type==='load-start'&&op.url==='about:blank');
+ const blank=position(op=>op.type==='load-ready'&&op.url==='about:blank'),attach=position(op=>op.type==='debugger-attach');
+ const metrics=position(op=>op.type==='metrics-ready'),film=position(op=>op.type==='load-start'&&op.url.endsWith('/film.html'));
+ assert.ok(sized>=0&&blankStart>sized&&blank>blankStart&&attach>blank&&metrics>attach&&film>metrics,'content size -> blank -> attach -> metrics -> film');
+ assert.deepEqual(h.windows[0].contentSize,{width,height});
+ assert.equal(h.windows[0].options.enableLargerThanScreen,true);
+ assert.equal(h.windows[0].options.maxWidth,width+100);assert.equal(h.windows[0].options.maxHeight,height+100);
+ assert.deepEqual(clone(h.windows[0].options.webPreferences.offscreen),{deviceScaleFactor:1});
+ assert.equal(h.operations[attach].version,'1.3');
+ assert.deepEqual(h.windows[0].metrics,{width,height,deviceScaleFactor:1,mobile:false,scale:1,screenWidth:width,screenHeight:height});
+ const commands=h.operations.filter(op=>op.type==='cdp-command');
+ assert.equal(commands.length,1);assert.equal(commands[0].method,'Emulation.setDeviceMetricsOverride');
+ let frame=0,captures=0,ready=false;
+ for(const op of h.operations){
+  if(op.type==='page-ready')ready=true;
+  if(op.type==='frame-ready')frame=op.frame;
+  if(op.type==='capture'){
+   assert.ok(ready,'every capture follows readiness');
+   assert.ok(frame>0);assert.equal(op.frame,frame,'native capture follows completed renderAt');captures++;
+   assert.deepEqual(op.rect,{x:0,y:0,width,height});
+  }
+ }
+ assert.equal(captures,h.operations.filter(op=>op.type==='frame-ready').length);assert.ok(captures>0);
+ for(const bytes of h.children[0].writes){assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');assert.equal(bytes.toString('ascii',12,16),'IHDR');assert.equal(bytes.readUInt32BE(16),width);assert.equal(bytes.readUInt32BE(20),height);}
+ assert.equal(h.windows[0].destroyed,true);assert.equal(h.windows[0].debuggerAttached,false);
+});
+
+test('production VM: blank initialization and device metrics are both awaited',async()=>{
+ const blankGate=deferred(),metricsGate=deferred(),h=harness({blankGate,metricsGate}),run=h.start();await flush();
+ assert.equal(run.status,'pending');assert.equal(h.windows.length,1);
+ assert.equal(h.operations.filter(op=>op.type==='debugger-attach').length,0);
+ blankGate.resolve();await flush();assert.equal(run.status,'pending');
+ assert.equal(h.operations.filter(op=>op.type==='debugger-attach').length,1);
+ assert.equal(h.operations.filter(op=>op.type==='load-start'&&op.url.endsWith('/film.html')).length,0);
+ metricsGate.resolve();await flush();assert.equal(run.status,'fulfilled');assert.equal(h.production.job.state,'done');
+});
+
+test('production VM: native capture waits for renderAt without any preliminary screenshot',async()=>{
+ const frameGate=deferred(),h=harness({frameGate}),run=h.start();await flush();
+ assert.equal(run.status,'pending');assert.equal(h.windows[0].ready,true);
+ assert.equal(h.operations.filter(op=>op.type==='frame-ready').length,0);
+ assert.equal(h.operations.filter(op=>op.type==='capture').length,0);assert.equal(h.children.length,0);
+ frameGate.resolve();await flush();assert.equal(run.status,'fulfilled');assert.equal(h.production.job.state,'done',h.production.job.error);
+ assert.equal(h.production.job.report.seek.match,true);
+});
+
+for(const [label,settings] of [
+ ['wrong width',{pngWidth:3}],['wrong height',{pngHeight:3}],
+ ['signature byte 0',{pngBadSignatureAt:0}],['signature byte 4',{pngBadSignatureAt:4}],['signature byte 7',{pngBadSignatureAt:7}],
+ ['wrong IHDR type',{pngBadIHDR:true}],['truncated header',{pngTruncated:true}]
+])test('production VM: rejects PNG '+label+' before encoding or publication',async()=>{
+ const h=harness(settings),run=h.start();await flush();
+ assert.equal(run.status,'fulfilled');assert.equal(h.production.job.state,'error');assert.match(h.production.job.error,/PNG|dimensions/i);
+ assert.equal(h.children.length,0);assert.equal(h.qualityCalls,0);assert.equal(h.reportCalls,0);assert.equal(h.finalCopies().length,0);h.preserved();
+ assert.equal(h.windows[0].destroyed,true);assert.equal(h.windows[0].debuggerAttached,false);assert.equal(h.servers[0].closed,true);
+});
+
+for(const phase of ['Attach','Metrics'])test('production VM: CDP '+phase+' error preserves the previous movie',async()=>{
+ const h=harness({['cdp'+phase+'Error']:true}),run=h.start();await flush();
+ assert.equal(run.status,'fulfilled');assert.equal(h.production.job.state,'error');assert.match(h.production.job.error,/CDP .* failed/);
+ assert.equal(h.children.length,0);assert.equal(h.qualityCalls,0);assert.equal(h.finalCopies().length,0);h.preserved();
+ assert.equal(h.windows[0].destroyed,true);assert.equal(h.windows[0].debuggerAttached,false);assert.equal(h.production.active,false);
+});
+
+test('production VM: native capture error before encoding preserves the previous movie',async()=>{
+ const h=harness({captureError:true}),run=h.start();await flush();
+ assert.equal(run.status,'fulfilled');assert.equal(h.production.job.state,'error');assert.match(h.production.job.error,/Native capture failed/);
+ assert.equal(h.children.length,0);assert.equal(h.qualityCalls,0);assert.equal(h.finalCopies().length,0);h.preserved();
+ assert.equal(h.windows[0].destroyed,true);assert.equal(h.windows[0].debuggerAttached,false);assert.equal(h.production.active,false);
+});
+
+test('production VM: native capture error after encoding starts kills the child without publication',async()=>{
+ const h=harness({captureErrorAfterWrite:true,closeOnKill:true}),run=h.start();await flush();
+ assert.equal(run.status,'fulfilled');assert.equal(h.production.job.state,'error');assert.match(h.production.job.error,/Native capture failed/);
+ assert.equal(h.children[0].writes.length,1);assert.ok(h.children[0].kills.length);assert.equal(h.children[0].closed,true);
+ assert.equal(h.qualityCalls,0);assert.equal(h.finalCopies().length,0);h.preserved();assert.equal(h.windows[0].destroyed,true);
+});
+
+for(const phase of ['blank','metrics','capture'])test('production VM: hung '+phase+' operation is bounded and cannot publish a late result',async()=>{
+ const gate=deferred(),h=harness({[phase+'Gate']:gate}),run=h.start();await flush();assert.equal(run.status,'pending');
+ await h.advance(20000);assert.equal(run.status,'fulfilled');assert.equal(h.production.job.state,'error');assert.match(h.production.job.error,/répond pas/);
+ assert.equal(h.windows[0].destroyed,true);assert.equal(h.production.active,false);h.preserved();
+ gate.resolve();await flush();assert.equal(h.production.job.state,'error');assert.equal(h.children.length,0);assert.equal(h.finalCopies().length,0);h.preserved();
 });
