@@ -13,7 +13,7 @@ const crypto = require('node:crypto');
 const {EventEmitter, once} = require('node:events');
 const {Readable} = require('node:stream');
 const base = path.resolve(__dirname, '..');
-const sources = Object.fromEntries(['main.cjs', 'studio-services.cjs', 'core.cjs', 'timing.cjs', 'delivery.cjs', 'production.cjs'].map(name => [name, fs.readFileSync(path.join(base, name), 'utf8')]));
+const sources = Object.fromEntries(['main.cjs', 'studio-services.cjs', 'core.cjs', 'timing.cjs', 'delivery.cjs', 'production.cjs', 'updates.cjs'].map(name => [name, fs.readFileSync(path.join(base, name), 'utf8')]));
 const VIDEO = 'a'.repeat(64), IMAGE = 'b'.repeat(64), IMPORTED = 'c'.repeat(64), OTHER = 'd'.repeat(64);
 const FILM = '11111111-1111-4111-8111-111111111111';
 const clone = value => structuredClone(value);
@@ -85,7 +85,7 @@ function memoryFs() {
 
 async function harness({realDelivery = false, failRenderLoad = false, holdRender = false,
   holdFrame = false, blockFFWrite = false, holdFFClose = false, stallFFKill = false,
-  failFFSpawn = false, manualTimers = false, fixedNow = null} = {}) {
+  failFFSpawn = false, manualTimers = false, fixedNow = null, mockTools = false, realUpdates = false} = {}) {
   const disk = memoryFs(), root = path.resolve('C:/motion-qa-virtual/studio');
   const h = {disk, root, events: [], qualityCalls: [], deliveryCalls: [], processCalls: [], videoCalls: [], spawnCalls: [], opened: [], revealed: [], dialogs: [], renders: [], assistantCalls: [], renderGate: deferred(), frameGate: deferred(), children: [], windows: []};
   const timers = new Map(); let now = 0, timerId = 0;
@@ -102,6 +102,11 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
   };
   const seed = (name, data) => { disk.mkdirSync(path.dirname(name)); disk.writeFileSync(name, data); return name; };
   h.seed = seed;
+  h.archiveCalls = []; h.toolChildren = []; h.messageBoxes = [];
+  h.engine = new EventEmitter(); h.engine.calls = [];
+  h.engine.checkForUpdates = async () => {h.engine.calls.push(['check']); return {updateInfo: {version: '0.7.1'}};};
+  h.engine.downloadUpdate = async token => {h.engine.calls.push(['download', token]); return h.downloadGate ? h.downloadGate.promise : ['C:/motion-qa-virtual/verified-setup.exe'];};
+  h.engine.quitAndInstall = (...args) => {h.engine.calls.push(['install', ...args]); if (h.installThrow) throw h.installThrow; h.onHandoff?.();};
   h.lastFile = seed(path.join(root, 'exports', 'last.mp4'), 'LAST EXPORT');
   const preview = id => path.join(root, 'media', id, id === IMAGE ? 'image.png' : 'video.mp4');
   for (const id of [VIDEO, IMAGE, IMPORTED, OTHER]) seed(preview(id), 'MEDIA ' + id);
@@ -151,7 +156,33 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
     run(...args) { h.assistantCalls.push(args); return this.job = {state: 'running'}; }
     cancel() { this.job = {state: 'cancelled'}; }
   }
-  class Catalog { constructor() { this.root = path.join(root, 'skills'); } list() { return []; } }
+  // Implements only the wrapper's callback contract. Main owns the project and
+  // operation guards supplied through those callbacks; no installer is loaded.
+  class Updater extends EventEmitter {
+    constructor(...args) {
+      super(); this.args = args; this.options = args[0] || {}; this.calls = []; this.isInstalling = false;
+      this.value = {state: 'ready', version: '0.7.1', currentVersion: '0.7.0'}; h.updater = this;
+    }
+    status() {return clone(this.value);}
+    set(patch) {Object.assign(this.value, patch); this.options.notify?.(this.status()); return this.status();}
+    start() {this.calls.push({method: 'start'});}
+    stop() {this.calls.push({method: 'stop'});}
+    async check(...args) {this.calls.push({method: 'check', args}); return this.status();}
+    async download(...args) {this.calls.push({method: 'download', args}); return this.status();}
+    cancel(...args) {this.calls.push({method: 'cancel', args}); return this.status();}
+    async install(...args) {
+      this.calls.push({method: 'install', args});
+      if (this.isInstalling || this.options.busy?.()) throw Error('Attendez la fin des opérations avant de mettre à jour.');
+      this.isInstalling = true;
+      try {this.options.beforeInstall?.(); this.set({state: 'installing'}); return this.installGate ? await this.installGate.promise : this.status();}
+      catch (error) {this.isInstalling = false; this.options.installFailed?.(); throw error;}
+    }
+  }
+  class Catalog {
+    constructor() {this.root = path.join(root, 'skills'); h.catalog = this; this.addCalls = [];}
+    list() {return [];}
+    async add(folder) {const gate = deferred(); this.addCalls.push({folder, gate}); return gate.promise;}
+  }
   const quality = {analyze: async (input, output, options) => {
     const gate = deferred(); h.qualityCalls.push({input, output, options, gate});
     return gate.promise;
@@ -163,7 +194,15 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
   const toolActions = {processMedia: async (kind, input, output, options) => {
     const gate = deferred(); h.processCalls.push({kind, input, output, options, gate}); await gate.promise; seed(output, 'PROCESSED');
   }};
+  const archives = Object.fromEntries(['pack', 'unpack'].map(method => [method, async (...args) => {
+    const gate = deferred(); h.archiveCalls.push({method, args, gate}); return gate.promise;
+  }]));
   function spawn(binary, args, options) {
+    if (mockTools && binary === 'powershell.exe') {
+      const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+      child.pid = 7000 + h.toolChildren.length; child.kill = () => true;
+      h.toolChildren.push(child); h.spawnCalls.push({binary, args: [...args], options}); return child;
+    }
     if (binary !== 'QA_FFMPEG') throw Error('QA blocked real process: ' + binary);
     h.spawnCalls.push({binary, args: [...args], options});
     const child = new EventEmitter(); child.stderr = new EventEmitter(); child.stdout = new EventEmitter(); child.stdin = new EventEmitter();
@@ -198,14 +237,26 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
     }
     isDestroyed() { return this.destroyed; }
     destroy() { this.destroyed = true; }
-    show() {} focus() {} close() {}
+    show() {} focus() {}
+    close() {
+      this.closeCalls = (this.closeCalls || 0) + 1;
+      const event = {defaultPrevented: false, preventDefault() {this.defaultPrevented = true;}};
+      this.emit('close', event); if (!event.defaultPrevented) this.destroyed = true; return event;
+    }
   }
   const app = new EventEmitter();
-  Object.assign(app, {isPackaged: false, setName() {}, setPath() {}, getPath: name => name === 'userData' ? root : path.join(root, 'appdata'), requestSingleInstanceLock: () => true, quit() {}, whenReady: () => ({then(fn) { h.ready = Promise.resolve().then(fn); return h.ready; }})});
+  h.app = app;
+  Object.assign(app, {isPackaged: realUpdates, getVersion: () => '0.7.0', setName() {}, setPath() {}, getPath: name => name === 'userData' ? root : path.join(root, 'appdata'), requestSingleInstanceLock: () => true, quit() {
+    h.quitCalls = (h.quitCalls || 0) + 1;
+    const event = {defaultPrevented: false, preventDefault() {this.defaultPrevented = true;}};
+    app.emit('before-quit', event); h.quitPrevented = event.defaultPrevented;
+    if (!event.defaultPrevented) app.emit('will-quit', event);
+  }, whenReady: () => ({then(fn) { h.ready = Promise.resolve().then(fn); return h.ready; }})});
+  const showDialog = async (kind, options) => {h.dialogs.push({...options, kind}); return h.dialogGate ? h.dialogGate.promise : h.nextDialog || {canceled: true};};
   const electron = {
-    app, BrowserWindow,
+    app, BrowserWindow, autoUpdater: h.electronAutoUpdater = new EventEmitter(),
     ipcMain: {handle: (name, fn) => handlers.set(name, fn)},
-    dialog: {showSaveDialog: async (_win, options) => { h.dialogs.push(options); return h.nextDialog || {canceled: true}; }, showOpenDialog: async () => ({canceled: true}), showMessageBox: async () => ({response: 0})},
+    dialog: {showSaveDialog: (_win, options) => showDialog('save', options), showOpenDialog: (_win, options) => showDialog('open', options), showMessageBox: async (_win, options) => {h.messageBoxes.push(options); return {response: 0};}},
     shell: {openPath: async file => { h.opened.push(file); return ''; }, showItemInFolder: file => h.revealed.push(file)},
     session: {defaultSession: {setPermissionRequestHandler() {}}}, protocol: {registerSchemesAsPrivileged() {}, handle() {}}
   };
@@ -220,7 +271,8 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
     'node:child_process': {spawn}, electron,
     './media.cjs': {MediaStore, FF: () => 'QA_FFMPEG', extensions: ['mp4', 'png'], probe: async () => { throw Error('Unexpected real delivery probe'); }, run: async () => { throw Error('Unexpected encoder run'); }},
     './production.cjs': {Production}, './assistant.cjs': {AssistantJob}, './catalog.cjs': {Catalog},
-    './archive.cjs': {}, './audio-render.cjs': {mix: async (_input, output) => seed(output, 'MIXED')},
+    './updates.cjs': {Updater, Updates: Updater, createElectronUpdater: (...args) => {h.updaterFactoryArgs = args; return new EventEmitter();}},
+    './archive.cjs': archives, './audio-render.cjs': {mix: async (_input, output) => seed(output, 'MIXED')},
     './hardware.cjs': {...require('../hardware.cjs'),Hardware:class {constructor(){this.mode='auto';h.hardware=this;}peek(){return this.report;}rebuild(){return this.report=require('../hardware.cjs').normalize({}, {platform:'win32',arch:'x64'}, {},[],this.mode);}async scan(){return this.rebuild();}setMode(mode){if(!['auto','cpu'].includes(mode))throw Error('Mode invalide');this.mode=mode;return this.rebuild();}}},
     './creative.cjs': require('../creative.cjs'), './quality.cjs': quality, './tool-actions.cjs': toolActions,
     './video-process.cjs': {upscaleVideo: async (input, output, options) => {
@@ -232,6 +284,7 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
   };
   if (!realDelivery) known['./delivery.cjs'] = delivery;
   function load(name) {
+    if (name === 'builder-util-runtime') return require(name);
     if (Object.hasOwn(known, name)) return known[name];
     const filename = name.replace(/^\.\//, '');
     if (!Object.hasOwn(sources, filename)) throw Error('QA blocked unexpected import: ' + name);
@@ -240,13 +293,20 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
     const context = {module, exports: module.exports, require: load, __dirname: base, __filename: path.join(base, filename),
       Buffer, structuredClone, AbortController, URL, Response, setTimeout: clockSet, clearTimeout: clockClear, queueMicrotask,
       Date: fixedNow === null ? Date : class extends Date {static now() {return fixedNow;}},
-      process: {env: {MOTION_TEST_HOME: root}, pid: 123, execPath: 'C:/motion-qa-virtual/node.exe'}};
+      process: {env: {MOTION_TEST_HOME: root}, pid: 123, execPath: 'C:/motion-qa-virtual/node.exe', resourcesPath: base}};
     const extra = filename === 'main.cjs' ? '\n;globalThis.qaMain={render,project:()=>project,job:()=>job,studio:()=>studio};' : '';
-    vm.runInNewContext(sources[filename] + extra, context, {filename: path.join(base, filename), timeout: 2000});
+    vm.runInNewContext(sources[filename] + extra, context, {filename: path.join(base, filename), timeout: 10000});
     if (filename === 'main.cjs') h.main = context.qaMain;
     return module.exports;
   }
   const core = load('./core.cjs'); h.core = core;
+  if (realUpdates) {
+    delete known['./updates.cjs'];
+    const actual = load('./updates.cjs');
+    known['./updates.cjs'] = {...actual, createElectronUpdater: () => h.engine, Updates: class extends actual.Updates {
+      constructor(options) {super(options); h.updater = this;}
+    }};
+  }
   const p = core.initial(); p.revision = 7; p.fps = 24; p.scenes[0].duration = 1 / 24; p.production = {seconds: 2, loop: true}; p.media = [IMAGE];
   seed(path.join(root, 'project.json'), JSON.stringify(p));
   h.setLast = (value = {}) => seed(path.join(root, 'last-export.json'), JSON.stringify({state: 'done', output: h.lastFile, revision: 7, ...value}));
@@ -254,6 +314,15 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
   load('./main.cjs'); await h.ready;
   h.services = h.main.studio();
   h.ipc = (name, data = {}, sender = h.window.webContents) => handlers.get('studio')({sender}, name, data);
+  h.readyUpdate = async () => {await h.ipc('update-check'); await h.ipc('update-download'); assert.equal((await h.ipc('update-status')).state, 'ready');};
+  h.http = async (name, data = {}, headers = {}) => {
+    const cfg = JSON.parse(disk.readFileSync(path.join(root, 'bridge.json')));
+    const request = Readable.from([Buffer.from(JSON.stringify({name, data}))]);
+    Object.assign(request, {method: 'POST', url: '/call', headers: {authorization: 'Bearer ' + cfg.token, ...headers}});
+    let status = 200, body;
+    await h.httpHandler(request, {setHeader() {}, writeHead(code) {status = code;}, end(text) {body = JSON.parse(text);}});
+    return {status, ...body};
+  };
   h.project = () => clone(h.main.project());
   h.edit = async (name = 'Concurrent user edit') => { const p = h.project(); p.name = name; return h.ipc('save', {project: p, revision: p.revision}); };
   h.completeQuality = async (report = {status: 'review', checks: {}}) => { h.qualityCalls.at(-1).gate.resolve(report); return h.services.promise; };
@@ -271,7 +340,7 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
 }
 
 before(t => {
-  for (const name of ['studio-services.cjs', 'main.cjs']) t.diagnostic(`${name} SHA256 ${crypto.createHash('sha256').update(sources[name]).digest('hex')}`);
+  for (const name of ['studio-services.cjs', 'main.cjs', 'updates.cjs']) t.diagnostic(`${name} SHA256 ${crypto.createHash('sha256').update(sources[name]).digest('hex')}`);
 });
 
 test('work semaphore rejects concurrent work and permits the next job after completion', async () => {
@@ -796,4 +865,222 @@ test('R06-03: two stale saves in the same millisecond preserve both distinct con
   assert.equal(files.length, 2);
   assert.deepEqual(files.map(name => JSON.parse(h.disk.readFileSync(path.join(dir, name))).name).sort(), ['Draft A', 'Draft B']);
   assert.equal(h.project().name, 'CURRENT MUST SURVIVE'); assert.equal(h.project().revision, 8);
+});
+
+const updateInstalls = h => h.engine.calls.filter(call => call[0] === 'install');
+async function refusesUpdate(h) {
+  const count = updateInstalls(h).length;
+  await assert.rejects(h.ipc('update-install', {revision: h.project().revision}), /opération|cours|attend/i);
+  assert.equal(updateInstalls(h).length, count);
+  assert.equal(h.updater.isInstalling, false);
+}
+
+test('update boundary: real wrapper publishes app-update events and never installs during check/download/cancel', async () => {
+  const h = await harness({realUpdates: true});
+  assert.equal((await h.ipc('update-status')).state, 'idle');
+  await h.readyUpdate(); await h.ipc('update-cancel');
+  assert.equal(h.engine.autoDownload, false); assert.equal(h.engine.autoInstallOnAppQuit, false);
+  assert.equal(updateInstalls(h).length, 0);
+  const events = h.events.filter(event => event.type === 'app-update');
+  assert.deepEqual(events.map(event => event.update.state), ['checking', 'available', 'downloading', 'ready']);
+  assert.equal(events.at(-1).update.version, '0.7.1');
+});
+
+test('update boundary: untrusted IPC and authenticated HTTP cannot invoke updater actions', async () => {
+  const h = await harness({realUpdates: true});
+  for (const name of ['update-status', 'update-check', 'update-download', 'update-cancel', 'update-install']) {
+    await assert.rejects(h.ipc(name, {revision: 7}, {}), /Source invalide/);
+    const response = await h.http(name, {revision: 7});
+    assert.equal(response.status, 400, name); assert.match(response.error, /interface/i);
+  }
+  assert.equal(h.engine.calls.length, 0);
+});
+
+test('update boundary: install rejects missing, stale and non-integer revision before engine handoff', async () => {
+  const h = await harness({realUpdates: true}); await h.readyUpdate(); await h.edit();
+  for (const revision of [undefined, null, 7, '8', 8.5]) await assert.rejects(h.ipc('update-install', {revision}), /projet|Enregistrez/i);
+  assert.equal(updateInstalls(h).length, 0); assert.equal(h.updater.isInstalling, false);
+  await h.ipc('update-install', {revision: 8});
+  assert.deepEqual(updateInstalls(h), [['install', true, true]]);
+  assert.equal(JSON.parse(h.disk.readFileSync(path.join(h.root, 'project.json'))).revision, 8);
+});
+
+for (const name of ['share', 'import', 'export', 'export-delivery', 'pick-media', 'setup-assistant', 'add-skill']) {
+  test('update boundary: open ' + name + ' dialog prevents installation and cancellation releases it', async () => {
+    const h = await harness({realUpdates: true}); await h.readyUpdate(); h.dialogGate = deferred();
+    const request = observe(h.ipc(name, {expectedRevision: 7})); await until(() => h.dialogs.length === 1);
+    try {await refusesUpdate(h); assert.equal(request.settled, false);}
+    finally {h.dialogGate.resolve({canceled: true}); await request.promise;}
+    assert.equal(request.error, undefined);
+    await h.ipc('update-install', {revision: 7}); assert.equal(updateInstalls(h).length, 1);
+  });
+}
+
+for (const name of ['share', 'import']) test('update boundary: ' + name + ' archive I/O retains its reservation after the dialog closes', async () => {
+  const h = await harness({realUpdates: true}); await h.readyUpdate();
+  h.nextDialog = {canceled: false, filePath: 'C:/exports/project.motionpack', filePaths: ['C:/exports/project.motionpack']};
+  const request = observe(h.ipc(name, {expectedRevision: 7})); await until(() => h.archiveCalls.length === 1);
+  try {await refusesUpdate(h); assert.equal(request.settled, false);}
+  finally {h.archiveCalls[0].gate.resolve(h.project()); await request.promise;}
+  assert.equal(request.error, undefined);
+  await h.ipc('update-install', {revision: h.project().revision}); assert.equal(updateInstalls(h).length, 1);
+});
+
+for (const name of ['launch', 'setup-assistant']) test('update boundary: pending ' + name + ' child retains IPC reservation until completion', async () => {
+  const h = await harness({realUpdates: true, mockTools: true}); await h.readyUpdate();
+  h.nextDialog = {canceled: false, filePaths: ['C:/projects/shared']};
+  const request = observe(h.ipc(name, {id: 'blender'})); await until(() => h.toolChildren.length === 1); await tick();
+  try {await refusesUpdate(h); assert.equal(request.settled, false);}
+  finally {h.toolChildren[0].emit(name === 'launch' ? 'close' : 'exit', 0); await request.promise;}
+  assert.equal(request.error, undefined);
+  await h.ipc('update-install', {revision: 7}); assert.equal(updateInstalls(h).length, 1);
+});
+
+test('update boundary: skill file copy retains IPC reservation after folder selection', async () => {
+  const h = await harness({realUpdates: true}); await h.readyUpdate();
+  h.nextDialog = {canceled: false, filePaths: ['C:/projects/my-skill']};
+  const request = observe(h.ipc('add-skill')); await until(() => h.catalog.addCalls.length === 1); await tick();
+  try {await refusesUpdate(h); assert.equal(request.settled, false);}
+  finally {h.catalog.addCalls[0].gate.resolve({id: 'custom-owned'}); await request.promise;}
+  assert.equal(request.error, undefined);
+  await h.ipc('update-install', {revision: 7}); assert.equal(updateInstalls(h).length, 1);
+});
+
+test('update boundary: HTTP action retains reservation through an awaited hardware scan', async () => {
+  const h = await harness({realUpdates: true}); await h.readyUpdate();
+  const gate = deferred(); let entered = false;
+  h.hardware.scan = () => {entered = true; return gate.promise;};
+  const request = observe(h.http('hardware-status')); await until(() => entered);
+  try {await refusesUpdate(h); assert.equal(request.settled, false);}
+  finally {gate.resolve(h.hardware.peek()); await request.promise;}
+  assert.equal(request.value.status, 200);
+  await h.ipc('update-install', {revision: 7}); assert.equal(updateInstalls(h).length, 1);
+});
+
+test('update boundary: import, tool installation, production and quality jobs prevent installation', async () => {
+  const h = await harness({realUpdates: true, mockTools: true}); await h.readyUpdate();
+  await h.ipc('media-import', {paths: ['C:/source/film.mp4']});
+  await refusesUpdate(h); await h.store.complete();
+  await h.ipc('install', {id: 'blender'}); await refusesUpdate(h); h.toolChildren[0].emit('close', 0);
+  await h.ipc('production-render', {id: FILM}); await refusesUpdate(h); await h.ipc('production-cancel'); await h.production.promise;
+  await h.ipc('quality-run', {mediaId: VIDEO}); await refusesUpdate(h); await h.completeQuality();
+  await h.ipc('update-install', {revision: h.project().revision}); assert.equal(updateInstalls(h).length, 1);
+});
+
+test('update boundary: assistant preparation and stopping process prevent installation', async () => {
+  const h = await harness({realUpdates: true}); await h.readyUpdate();
+  const gate = deferred(); h.hardware.scan = () => gate.promise;
+  const request = observe(h.ipc('assistant-run', {revision: 7}));
+  await until(() => h.assistant.job?.stage === 'hardware');
+  try {await refusesUpdate(h);}
+  finally {await h.ipc('assistant-cancel'); gate.resolve(h.hardware.peek()); await request.promise;}
+  assert.match(request.error.message, /annul/i); assert.equal(h.assistantCalls.length, 0);
+  h.assistant.job = {state: 'cancelled', stopping: true}; await refusesUpdate(h);
+  h.assistant.job.stopping = false;
+  await h.ipc('update-install', {revision: 7}); assert.equal(updateInstalls(h).length, 1);
+});
+
+test('update boundary: a cancelled renderer with live encoder still blocks installation after 3s cleanup', async () => {
+  const h = await harness({realUpdates: true, blockFFWrite: true, stallFFKill: true, manualTimers: true}); await h.readyUpdate();
+  await h.ipc('render'); await until(() => h.children[0]?.writes > 0);
+  await refusesUpdate(h); await h.ipc('cancel'); await tick(); await h.advance(3000);
+  await until(() => h.main.job().stopping === true);
+  try {await refusesUpdate(h);}
+  finally {h.children[0].emit('close', 1); await until(() => h.main.job().stopping === false);}
+  await h.ipc('update-install', {revision: 7}); assert.equal(updateInstalls(h).length, 1);
+});
+
+test('update boundary: handoff reserves before engine callback and rejects new mutations on IPC and HTTP', async () => {
+  const h = await harness({realUpdates: true}); await h.readyUpdate(); const p = h.project(), attempts = [];
+  h.onHandoff = () => {
+    assert.equal(h.updater.isInstalling, true);
+    for (const [name, data] of [['save', {project: p, revision: 7}], ['draft', {project: p}], ['media-import', {paths: ['C:/source/a.mp4']}], ['render', {}], ['assistant-run', {revision: 7}], ['install', {id: 'blender'}], ['hardware-settings', {comfyMode: 'cpu'}], ['share', {}], ['import', {expectedRevision: 7}], ['export', {}], ['export-delivery', {}], ['pick-media', {}], ['setup-assistant', {}], ['add-skill', {}], ['close-ready', {}], ['production-create', {revision: 7, html: '<html></html>'}]]) {
+      attempts.push(assert.rejects(h.ipc(name, data), /mise à jour|installation/i));
+    }
+  };
+  await h.ipc('update-install', {revision: 7}); await Promise.all(attempts);
+  assert.equal((await h.http('save', {project: p, revision: 7})).status, 400);
+  assert.deepEqual(h.project(), p); assert.equal(h.dialogs.length, 0); assert.equal(h.store.imports.length, 0);
+  assert.equal(h.spawnCalls.length, 0); assert.equal(h.assistantCalls.length, 0); assert.equal(h.production.creates.length, 0);
+  await assert.rejects(h.ipc('update-install', {revision: 7}), /cours/); assert.equal(updateInstalls(h).length, 1);
+});
+
+test('update boundary: cancelling an in-flight download never permits install of its late result', async () => {
+  const h = await harness({realUpdates: true}); await h.ipc('update-check'); h.downloadGate = deferred();
+  const request = observe(h.ipc('update-download')); await until(() => h.engine.calls.some(call => call[0] === 'download'));
+  try {
+    await assert.rejects(h.ipc('update-install', {revision: 7}), /Téléchargez/i);
+    await h.ipc('update-cancel'); assert.equal(h.engine.calls.find(call => call[0] === 'download')[1].cancelled, true);
+  } finally {h.downloadGate.resolve(['C:/motion-qa-virtual/late-setup.exe']); await request.promise;}
+  assert.equal((await h.ipc('update-status')).state, 'available');
+  await assert.rejects(h.ipc('update-install', {revision: 7}), /Téléchargez/i);
+  assert.equal(updateInstalls(h).length, 0);
+});
+
+test('update boundary: will-quit stops updater and cancels its pending download', async () => {
+  const h = await harness({realUpdates: true}); await h.ipc('update-check'); h.downloadGate = deferred();
+  const request = observe(h.ipc('update-download')); await until(() => h.engine.calls.some(call => call[0] === 'download'));
+  h.app.emit('will-quit');
+  assert.equal(h.engine.calls.find(call => call[0] === 'download')[1].cancelled, true);
+  h.downloadGate.resolve([]); await request.promise;
+  assert.equal(updateInstalls(h).length, 0);
+});
+
+test('update boundary: native close cannot destroy the window before updater initiates app quit', async () => {
+  const h = await harness({realUpdates: true}); await h.readyUpdate();
+  await h.ipc('update-install', {revision: 7});
+  const event = h.window.close();
+  assert.equal(event.defaultPrevented, true); assert.equal(h.window.destroyed, false);
+});
+
+test('update boundary: the updater requested quit can close without the editor save handshake', async () => {
+  const h = await harness({realUpdates: true}); await h.readyUpdate(); let close;
+  h.onHandoff = () => {
+    // Same event order as electron-updater BaseUpdater followed by Electron app.quit.
+    h.electronAutoUpdater.emit('before-quit-for-update');
+    h.app.emit('before-quit', {preventDefault() {throw Error('Installer quit was unexpectedly blocked');}});
+    close = h.window.close();
+  };
+  await h.ipc('update-install', {revision: 7});
+  assert.equal(close.defaultPrevented, false); assert.equal(h.window.destroyed, true);
+  assert.equal(h.events.some(event => event.type === 'closing'), false);
+});
+
+test('update boundary: app quit remains blocked until the updater emits its authorized quit event', async () => {
+  const h = await harness({realUpdates: true}); await h.readyUpdate();
+  await h.ipc('update-install', {revision: 7});
+  h.app.quit(); assert.equal(h.quitPrevented, true);
+  assert.equal(h.window.destroyed, false); assert.equal(h.updater.isInstalling, true);
+  h.electronAutoUpdater.emit('before-quit-for-update');
+  h.app.quit(); assert.equal(h.quitPrevented, false);
+  assert.equal(h.window.close().defaultPrevented, false);
+});
+
+test('update boundary: an updater quit event outside installation never bypasses normal close protection', async () => {
+  const h = await harness({realUpdates: true});
+  h.electronAutoUpdater.emit('before-quit-for-update');
+  assert.equal(h.window.close().defaultPrevented, true);
+  assert.equal(h.window.destroyed, false); assert.equal(h.events.at(-1).type, 'closing');
+});
+
+test('update boundary: failure after quit authorization revokes it and ignores a late updater quit event', async () => {
+  const h = await harness({realUpdates: true}); await h.readyUpdate();
+  await h.ipc('update-install', {revision: 7});
+  h.electronAutoUpdater.emit('before-quit-for-update');
+  h.engine.emit('error', Error('Installer failed after authorization'));
+  assert.equal(h.updater.isInstalling, false);
+  h.electronAutoUpdater.emit('before-quit-for-update');
+  assert.equal(h.window.close().defaultPrevented, true); assert.equal(h.window.destroyed, false);
+  assert.equal(h.events.at(-1).type, 'closing');
+  await h.edit(); assert.equal(h.project().revision, 8);
+});
+
+for (const failure of ['throw', 'error-event']) test('update boundary: installer ' + failure + ' releases mutation and normal close protection', async () => {
+  const h = await harness({realUpdates: true}); await h.readyUpdate();
+  if (failure === 'throw') {h.installThrow = Error('Install failed'); await assert.rejects(h.ipc('update-install', {revision: 7}), /mise à jour|Connexion/i);}
+  else {await h.ipc('update-install', {revision: 7}); h.engine.emit('error', Error('Installer refused'));}
+  assert.equal(h.updater.isInstalling, false); assert.equal((await h.ipc('update-status')).state, 'error');
+  await h.edit(); assert.equal(h.project().revision, 8);
+  const event = h.window.close(); assert.equal(event.defaultPrevented, true);
+  assert.equal(h.events.at(-1).type, 'closing');
 });

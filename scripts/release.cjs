@@ -16,16 +16,49 @@ function plan({version,commit,release,tagCommit,publishedTags=[]}){
  if(versions.some(v=>!stable.test(v)))throw Error('Version publiée non reconnue : vérifier manuellement le dernier téléchargement');
  return {skip:false,latest:versions.every(v=>compare(version,v)>0)};
 }
-const assetNames=['Motion-Studio-Setup.exe','SHA256.txt','GUIDE.md','THIRD-PARTY-NOTICES.md','VIDEO-PROCESS.md','Papier-en-mouvement.motionpack','version.json'];
+const installerName='Motion-Studio-Setup.exe';
+const assetNames=[installerName,'latest.yml','SHA256.txt','GUIDE.md','THIRD-PARTY-NOTICES.md','VIDEO-PROCESS.md','Papier-en-mouvement.motionpack','version.json'];
+function identity(version,commit){
+ if(!stable.test(version||'')||!/^[a-f0-9]{40}$/.test(commit||''))throw Error('Version ou commit invalide');
+}
+function readInstaller(dir,version,commit){
+ identity(version,commit);
+ for(const name of [installerName,'version.json','SHA256.txt']){const s=fs.lstatSync(path.join(dir,name));if(!s.isFile()||s.isSymbolicLink())throw Error('Fichier de distribution invalide');}
+ const manifest=JSON.parse(fs.readFileSync(path.join(dir,'version.json'),'utf8').replace(/^\uFEFF/,''));
+ const bytes=fs.readFileSync(path.join(dir,installerName));
+ if(!bytes.length)throw Error('Installateur vide');
+ const hash=crypto.createHash('sha256').update(bytes).digest('hex'),sha512=crypto.createHash('sha512').update(bytes).digest('base64');
+ if(manifest.version!==version||manifest.commit!==commit||manifest.sha256!==hash)throw Error('Installateur et version ne correspondent pas');
+ if(fs.readFileSync(path.join(dir,'SHA256.txt'),'utf8').replace(/^\uFEFF/,'').trim()!==`${hash}  ${installerName}`)throw Error('Empreinte de distribution incorrecte');
+ return {hash,sha512,size:bytes.length};
+}
+function updateMetadata(version,{sha512,size},releaseDate){
+ return {version,files:[{url:installerName,sha512,size}],path:installerName,sha512,releaseDate};
+}
+function prepare(dir,version,commit,releaseDate){
+ // The commit timestamp is explicit: neither the clock nor copied-file mtimes affect retries.
+ if(typeof releaseDate!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?(?:Z|[+-]\d{2}:\d{2})$/.test(releaseDate)||!Number.isFinite(Date.parse(releaseDate)))throw Error('Date de publication invalide');
+ const installer=readInstaller(dir,version,commit),metadata=updateMetadata(version,installer,new Date(releaseDate).toISOString());
+ const target=path.join(dir,'latest.yml');
+ if(fs.existsSync(target)){const s=fs.lstatSync(target);if(!s.isFile()||s.isSymbolicLink())throw Error('Fichier de distribution invalide');}
+ // JSON is a YAML subset, so the publish job needs only Node's built-ins.
+ fs.writeFileSync(target,JSON.stringify(metadata,null,2)+'\n','utf8');
+ return metadata;
+}
 function bundle(dir,version,commit){
  const names=fs.readdirSync(dir).sort();
  if(JSON.stringify(names)!==JSON.stringify([...assetNames].sort()))throw Error('Liste des téléchargements inattendue');
  for(const name of names){const s=fs.lstatSync(path.join(dir,name));if(!s.isFile()||s.isSymbolicLink())throw Error('Fichier de distribution invalide');}
- const manifest=JSON.parse(fs.readFileSync(path.join(dir,'version.json'),'utf8').replace(/^\uFEFF/,''));
- const hash=crypto.createHash('sha256').update(fs.readFileSync(path.join(dir,'Motion-Studio-Setup.exe'))).digest('hex');
- if(manifest.version!==version||manifest.commit!==commit||manifest.sha256!==hash)throw Error('Installateur et version ne correspondent pas');
- if(fs.readFileSync(path.join(dir,'SHA256.txt'),'utf8').replace(/^\uFEFF/,'').trim()!==`${hash}  Motion-Studio-Setup.exe`)throw Error('Empreinte de distribution incorrecte');
- return {hash,names};
+ const installer=readInstaller(dir,version,commit),updateBytes=fs.readFileSync(path.join(dir,'latest.yml'));
+ let metadata;
+ try{metadata=JSON.parse(updateBytes.toString('utf8'));}catch{throw Error('Manifeste latest.yml invalide : JSON attendu');}
+ const date=metadata?.releaseDate;
+ if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString()!==date)throw Error('Date latest.yml invalide');
+ // Exact generated shape also excludes extra URLs, packages, staged rollouts and blockmaps.
+ const expected=updateMetadata(version,installer,date);
+ const sameKeys=(a,b)=>a&&typeof a==='object'&&!Array.isArray(a)&&JSON.stringify(Object.keys(a).sort())===JSON.stringify(Object.keys(b).sort());
+ if(!sameKeys(metadata,expected)||metadata.version!==version||metadata.path!==installerName||metadata.sha512!==installer.sha512||!Array.isArray(metadata.files)||metadata.files.length!==1||!sameKeys(metadata.files[0],expected.files[0])||metadata.files[0].url!==installerName||metadata.files[0].sha512!==installer.sha512||metadata.files[0].size!==installer.size)throw Error('Manifeste latest.yml différent de l’installateur');
+ return {hash:installer.hash,updateHash:crypto.createHash('sha256').update(updateBytes).digest('hex'),names};
 }
 function gh(args){return cp.execFileSync('gh',args,{encoding:'utf8',windowsHide:true,maxBuffer:16000000,stdio:['ignore','pipe','pipe']}).trim();}
 function api(endpoint,{missing=false,paginate=false,fields={}}={}){
@@ -87,11 +120,19 @@ function publish({readApi=api,call=gh,env=process.env,dir=path.resolve('release-
  if(release.assets.length!==files.names.length||files.names.some(n=>!release.assets.some(a=>a.name===n&&a.state==='uploaded')))throw Error('Téléchargements incomplets');
  const exe=release.assets.find(a=>a.name==='Motion-Studio-Setup.exe');
  if(exe.digest!==`sha256:${files.hash}`)throw Error('Empreinte GitHub différente de l’installateur');
+ const metadata=release.assets.find(a=>a.name==='latest.yml');
+ if(metadata.digest!==`sha256:${files.updateHash}`)throw Error('Empreinte GitHub différente de latest.yml');
  call(['release','edit',tag,'--repo',repo,'--draft=false',`--latest=${state.latest}`]);
  const final=read();
  if(final?.draft!==false||tagCommit()!==commit)throw Error('Publication finale non vérifiée');
  if(state.latest&&readApi(`repos/${repo}/releases/latest`).tag_name!==tag)throw Error('Dernier téléchargement non vérifié');
  log(final.html_url);
 }
-module.exports={compare,plan,bundle,assetNames,findRelease,publish};
-if(require.main===module){try{publish();}catch(e){console.error(e.message);process.exitCode=1;}}
+module.exports={compare,plan,bundle,prepare,assetNames,findRelease,publish};
+if(require.main===module){try{
+ if(process.argv[2]==='prepare'){
+  if(process.argv.length!==7)throw Error('Usage : node scripts/release.cjs prepare <dossier> <version> <commit> <date-ISO-du-commit>');
+  prepare(path.resolve(process.argv[3]),process.argv[4],process.argv[5],process.argv[6]);
+ }else if(process.argv.length===2){publish();}
+ else{throw Error('Commande de publication inconnue');}
+}catch(e){console.error(e.message);process.exitCode=1;}}

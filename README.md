@@ -1,5 +1,7 @@
 # Motion Studio
 
+Version 0.7 : les nouvelles versions sont proposées dans l’application. Télécharger, puis enregistrer et redémarrer à votre convenance. La première installation de la version 0.7 active ce mécanisme pour les collègues.
+
 Application Windows de montage et de motion design, commune à Claude Code et Codex.
 
 **[Télécharger la dernière version](https://github.com/pascalquilici2b-collab/motion-studio/releases/latest)** · [Guide](GUIDE.md) · [Publication](PUBLISHING.md)

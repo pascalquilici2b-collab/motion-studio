@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,dialog,shell,session,protocol}=require('electron');
+const {app,BrowserWindow,ipcMain,dialog,shell,session,protocol,autoUpdater}=require('electron');
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
 const {spawn}=require('node:child_process');const {once}=require('node:events');
 const {initial,validate,validateMedia,sceneFromMedia,splitScene,plan,labels,atomic}=require('./core.cjs');
@@ -6,6 +6,7 @@ const {MediaStore,FF,extensions}=require('./media.cjs');const archives=require('
 const Timing=require('./timing.cjs'),{StudioServices}=require('./studio-services.cjs');
 const Creative=require('./creative.cjs');
 const HardwareProfile=require('./hardware.cjs');let hardware,assistantPreparation,renderActive=false;
+const {Updates,createElectronUpdater}=require('./updates.cjs');let updates,ipcInFlight=0,actionInFlight=0;
 const {Readable}=require('node:stream');const {Catalog}=require('./catalog.cjs');const {AssistantJob}=require('./assistant.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'studio-media',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
 app.setName('Motion Studio');
@@ -79,7 +80,13 @@ function install(id){
  const log=d=>{installJob.log=(installJob.log+d.toString()).slice(-5000);send({type:'install',job:installJob})};child.stdout.on('data',log);child.stderr.on('data',log);
  child.on('error',e=>{installJob.state='error';installJob.log=e.message;send({type:'install',job:installJob})});child.on('close',code=>{installJob.state=code===0?'done':'error';send({type:'install',job:installJob});void hardware?.scan(true).catch(()=>{})});return installJob;
 }
+function applicationBusy(){return !!(renderActive||studio?.busy()||store?.job?.state==='running'||installJob?.state==='running'||assistantPreparation||assistant?.active||assistant?.job?.state==='running'||assistant?.job?.stopping||ipcInFlight||actionInFlight);}
 async function action(name,data={}){
+ if(updates?.isInstalling)throw Error('Mise à jour en cours.');
+ if(typeof name==='string'&&name.startsWith('update-'))throw Error('Action réservée à l’interface');
+ actionInFlight++;try{return await dispatchAction(name,data);}finally{actionInFlight--;}
+}
+async function dispatchAction(name,data={}){
  switch(name){
  case 'get':return {...studio.snapshot(),project,labels,job,installJob,importJob:store.job,assistantJob:assistant.job,media:store.list().filter(a=>project.media.includes(a.id))};
  case 'assistant-run':{
@@ -148,15 +155,23 @@ app.on('second-instance',()=>{win?.show();win?.focus()});
 app.whenReady().then(async()=>{
  root=app.getPath('userData');fs.mkdirSync(root,{recursive:true});hardware=new HardwareProfile.Hardware(root,resources(),{graphics:()=>app.getGPUFeatureStatus?.()||{}});hardware.rebuild();store=new MediaStore(root,event=>{if(!studio?.suppressImport)send(event)});studio=new StudioServices(root,store,send,()=>project,save,resources(),()=>renderActive||job?.state==='running');assistant=new AssistantJob(root,send);skillCatalog=new Catalog(resources(),root);protocol.handle('studio-media',mediaProtocol);const file=path.join(root,'project.json');
  try{project=validate(JSON.parse(fs.readFileSync(file)))}catch{if(fs.existsSync(file))fs.copyFileSync(file,file+'.recovery-'+Date.now());project=initial();atomic(file,project)}
+ updates=new Updates({engine:app.isPackaged?createElectronUpdater():null,currentVersion:app.getVersion?.()||'0.0.0',enabled:app.isPackaged,notify:update=>send({type:'app-update',update}),busy:applicationBusy,beforeInstall:()=>{closingApproved=false;},installFailed:()=>{closingApproved=false;}});
  session.defaultSession.setPermissionRequestHandler((wc,permission,cb)=>cb(false));
  win=new BrowserWindow({width:1440,height:920,minWidth:1050,minHeight:720,show:!process.env.MOTION_SMOKE&&!process.env.MOTION_TEST_HIDE,backgroundColor:'#14151a',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
  ipcMain.handle('studio',async(event,name,data)=>{
   if(event.sender!==win.webContents)throw Error('Source invalide');
+  if(name==='update-status')return updates.status();
+  if(name==='update-check')return updates.check();
+  if(name==='update-download')return updates.download();
+  if(name==='update-cancel')return updates.cancel();
+  if(name==='update-install'){if(data?.revision!==project.revision)throw Error('Le projet a changé. Enregistrez avant de mettre à jour.');return updates.install();}
+  if(updates.isInstalling)throw Error('Mise à jour en cours.');
+  ipcInFlight++;try{
   if(name==='close-ready'){closingApproved=true;win.close();return true}
-  if(name==='launch'){if(!['blender','comfy','excalidraw','open-design'].includes(data.id))throw Error('Outil inconnu');return new Promise((resolve,reject)=>{let log='';const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(resources(),'launch-tools.ps1'),'-Component',data.id,'-ComputeMode',hardware.mode==='cpu'?'Cpu':'Auto'],{windowsHide:true});child.stdout.on('data',d=>log=(log+d).slice(-2000));child.stderr.on('data',d=>log=(log+d).slice(-2000));child.on('error',reject);child.on('close',code=>code===0?resolve(true):reject(Error(log||'Ouverture interrompue')));})}
-  if(name==='setup-assistant'){const r=await dialog.showOpenDialog(win,{title:'Dossier commun des projets',properties:['openDirectory','createDirectory']});if(r.canceled)return null;return new Promise((resolve,reject)=>{const child=spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(resources(),'connect-assistants.ps1'),'-Workspace',r.filePaths[0],'-StudioExe',process.execPath,'-Resources',resources()],{windowsHide:true});let out='';child.stdout.on('data',d=>out+=d);child.stderr.on('data',d=>out+=d);child.on('error',reject);child.on('exit',code=>code===0?resolve(out):reject(Error(out)))})}
-  if(name==='add-skill'){const r=await dialog.showOpenDialog(win,{title:'Dossier contenant SKILL.md',properties:['openDirectory']});return r.canceled?null:skillCatalog.add(r.filePaths[0])}
+  if(name==='launch'){if(!['blender','comfy','excalidraw','open-design'].includes(data.id))throw Error('Outil inconnu');return await new Promise((resolve,reject)=>{let log='';const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(resources(),'launch-tools.ps1'),'-Component',data.id,'-ComputeMode',hardware.mode==='cpu'?'Cpu':'Auto'],{windowsHide:true});child.stdout.on('data',d=>log=(log+d).slice(-2000));child.stderr.on('data',d=>log=(log+d).slice(-2000));child.on('error',reject);child.on('close',code=>code===0?resolve(true):reject(Error(log||'Ouverture interrompue')));})}
+  if(name==='setup-assistant'){const r=await dialog.showOpenDialog(win,{title:'Dossier commun des projets',properties:['openDirectory','createDirectory']});if(r.canceled)return null;return await new Promise((resolve,reject)=>{const child=spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(resources(),'connect-assistants.ps1'),'-Workspace',r.filePaths[0],'-StudioExe',process.execPath,'-Resources',resources()],{windowsHide:true});let out='';child.stdout.on('data',d=>out+=d);child.stderr.on('data',d=>out+=d);child.on('error',reject);child.on('exit',code=>code===0?resolve(out):reject(Error(out)))})}
+  if(name==='add-skill'){const r=await dialog.showOpenDialog(win,{title:'Dossier contenant SKILL.md',properties:['openDirectory']});return r.canceled?null:await skillCatalog.add(r.filePaths[0])}
   if(name==='pick-media'){const r=await dialog.showOpenDialog(win,{title:'Importer des médias',filters:[{name:'Vidéos, images et sons',extensions},{name:'Tous les fichiers',extensions:['*']}],properties:['openFile','multiSelections']});return r.canceled?null:store.import(r.filePaths)}
   if(name==='import'){if(store.job?.state==='running')throw Error('Attendez la fin de l’import avant de changer de projet.');const expected=data?.expectedRevision;const r=await dialog.showOpenDialog(win,{filters:[{name:'Projet Motion Studio',extensions:['motionpack','motion','json']}],properties:['openFile']});if(r.canceled)return null;if(store.job?.state==='running')throw Error('Attendez la fin de l’import avant de changer de projet.');const file=r.filePaths[0];const imported=path.extname(file).toLowerCase()==='.motionpack'?await archives.unpack(file,store):validate(JSON.parse(fs.readFileSync(file)));return save(imported,expected)}
   if(name==='share'){const snapshot=structuredClone(project);const r=await dialog.showSaveDialog(win,{defaultPath:snapshot.name+'.motionpack',filters:[{name:'Projet avec médias',extensions:['motionpack']}]});if(r.canceled)return false;await archives.pack(r.filePath,snapshot,store);return true}
@@ -164,12 +179,16 @@ app.whenReady().then(async()=>{
   if(name==='production-reveal'){shell.showItemInFolder(path.join(studio.production.get(data.id).folder,'film.html'));return true}
   if(name==='work-reveal'){if(studio.job?.output)shell.showItemInFolder(studio.job.output);return true}
   if(name==='quality-open'){const item=data?.id?studio.production.get(data.id):await studio.action('quality-report');const folder=data?.id?path.join(item.folder,item.qualityFolder||'quality'):item?.folder;if(folder){const boundary=data?.id?item.folder:path.join(root,'checks'),relative=path.relative(boundary,path.resolve(folder));if(!relative||relative==='..'||relative.startsWith('..'+path.sep)||path.isAbsolute(relative))throw Error('Dossier de rapport invalide');if(fs.lstatSync(folder).isSymbolicLink())throw Error('Dossier de rapport invalide');const realRelative=path.relative(fs.realpathSync(boundary),fs.realpathSync(folder));if(!realRelative||realRelative==='..'||realRelative.startsWith('..'+path.sep)||path.isAbsolute(realRelative))throw Error('Dossier de rapport invalide');const report=path.join(folder,'report.html');if(fs.existsSync(report)&&fs.lstatSync(report).isSymbolicLink())throw Error('Rapport invalide');if(fs.existsSync(report))await shell.openPath(report);else shell.showItemInFolder(path.join(folder,'report.json'))}return true}
-  if(name==='export-delivery'){const format=data?.format==='gif'?'gif':'mp4';const r=await dialog.showSaveDialog(win,{defaultPath:project.name+'.'+format,filters:[{name:format==='gif'?'Animation GIF':'Vidéo MP4',extensions:[format]}]});if(r.canceled)return null;if(studio.busy()||job?.state==='running')throw Error('Un rendu est déjà en cours.');let last;try{last=JSON.parse(fs.readFileSync(path.join(root,'last-export.json')))}catch{}if(last?.state!=='done'||last.revision!==project.revision||!fs.existsSync(last.output)){const draft=await render(path.join(root,'exports',Date.now()+'.mp4'));if(draft.state!=='done')throw Error(draft.error||'Export annulé')}return studio.deliver(data,r.filePath)}
+  if(name==='export-delivery'){const format=data?.format==='gif'?'gif':'mp4';const r=await dialog.showSaveDialog(win,{defaultPath:project.name+'.'+format,filters:[{name:format==='gif'?'Animation GIF':'Vidéo MP4',extensions:[format]}]});if(r.canceled)return null;if(studio.busy()||job?.state==='running')throw Error('Un rendu est déjà en cours.');let last;try{last=JSON.parse(fs.readFileSync(path.join(root,'last-export.json')))}catch{}if(last?.state!=='done'||last.revision!==project.revision||!fs.existsSync(last.output)){const draft=await render(path.join(root,'exports',Date.now()+'.mp4'));if(draft.state!=='done')throw Error(draft.error||'Export annulé')}return await studio.deliver(data,r.filePath)}
   if(name==='reveal'){if(job?.state==='done')shell.showItemInFolder(job.output);return true}
-  return action(name,data);
- });win.on('close',e=>{if(!closingApproved&&!process.env.MOTION_SMOKE){e.preventDefault();if(studio.busy()||job?.state==='running'||store.job?.state==='running'||assistant.job?.state==='running'||assistant.job?.stopping){dialog.showMessageBox(win,{type:'info',message:'Une opération est en cours. Annulez-la ou attendez sa fin avant de fermer.'});return}send({type:'closing'})}});await win.loadFile(path.join(__dirname,'ui/index.html'));await serve();void hardware.scan().catch(()=>{});
+  return await action(name,data);
+  }finally{ipcInFlight--;}
+ });win.on('close',e=>{if(updates?.isInstalling&&!closingApproved){e.preventDefault();return}if(!closingApproved&&!process.env.MOTION_SMOKE){e.preventDefault();if(studio.busy()||job?.state==='running'||store.job?.state==='running'||assistant.job?.state==='running'||assistant.job?.stopping){dialog.showMessageBox(win,{type:'info',message:'Une opération est en cours. Annulez-la ou attendez sa fin avant de fermer.'});return}send({type:'closing'})}});await win.loadFile(path.join(__dirname,'ui/index.html'));await serve();void hardware.scan().catch(()=>{});if(!process.env.MOTION_TEST_HOME&&!process.env.MOTION_SMOKE)updates.start();
  if(process.env.MOTION_SMOKE){await smoke()}
 });
+autoUpdater?.on('before-quit-for-update',()=>{if(updates?.isInstalling)closingApproved=true;});
+app.on('before-quit',e=>{if(updates?.isInstalling&&!closingApproved)e.preventDefault();});
+app.on('will-quit',()=>updates?.stop());
 app.on('window-all-closed',()=>{server?.close();app.quit()});
 }
 async function smoke(){try{

@@ -51,10 +51,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/production-size.e2e.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/updates.e2e.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Préparer les téléchargements
         shell: pwsh
         run: |
           $version=node scripts/repository.cjs versions
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory release-files -Force | Out-Null
           Copy-Item "dist/Motion-Studio-$version-Setup.exe" release-files/Motion-Studio-Setup.exe
           Copy-Item GUIDE.md,THIRD-PARTY-NOTICES.md,VIDEO-PROCESS.md release-files/
@@ -62,6 +65,10 @@ jobs:
           $hash=(Get-FileHash release-files/Motion-Studio-Setup.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  Motion-Studio-Setup.exe" | Set-Content release-files/SHA256.txt
           @{version=$version;commit=$env:GITHUB_SHA;sha256=$hash} | ConvertTo-Json | Set-Content release-files/version.json
+          $releaseDate=git show -s --format=%cI $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/release.cjs prepare release-files $version $env:GITHUB_SHA $releaseDate
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-release

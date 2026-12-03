@@ -42,7 +42,7 @@ async function hardwareView(refresh=false){
 }
 async function hardwareTools(){
  const body=modal('Atelier','Le choix des outils dépend de la demande, des programmes installés et du matériel. Les cases de compétences restent modifiables.');const epoch=modalEpoch;
- const top=el('div','machine-toolbar');top.append(button('Configuration',()=>hardwareView(),'secondary','cpu'),button('Compétences',skills,'secondary','book-open'));body.append(top);
+ const top=el('div','machine-toolbar');top.append(button('Configuration',()=>hardwareView(),'secondary','cpu'),button('Compétences',skills,'secondary','book-open'));if(typeof updatesView==='function')top.append(button('Mises à jour',updatesView,'secondary','refresh-cw'));body.append(top);
  let items;try{items=await api.call('tools');}catch(e){if(machineCurrent(epoch)){const error=el('p','',e.message||'Atelier indisponible');error.setAttribute('role','alert');body.append(error);}return;}if(!machineCurrent(epoch))return;
  const launchable=['blender','comfy','excalidraw','open-design'],installable=[...launchable,'rembg','realesrgan','remotion','hyperframes'];
  for(const item of items){

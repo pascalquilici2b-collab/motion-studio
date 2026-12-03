@@ -1,4 +1,12 @@
-# Motion Studio 0.6
+# Motion Studio 0.7
+
+## Mises à jour
+
+Une nouvelle version est signalée dans l’application après sa publication sur GitHub. Ouvrir Mises à jour, choisir Télécharger, puis Enregistrer et redémarrer. Les projets sont sauvegardés avant le redémarrage ; terminer les imports, créations et rendus en cours. Fermer le panneau conserve la proposition.
+
+La vérification s’effectue au démarrage puis toutes les quatre heures, sans compte GitHub. Une vérification manuelle est disponible dans Atelier > Mises à jour. Aucun téléchargement ni redémarrage automatique. En cas d’échec, réessayer depuis ce panneau ou utiliser l’installateur public.
+
+Les versions 0.6 et précédentes doivent installer une première fois la version 0.7 pour disposer de cette fonction. Les outils externes et modèles gardent leur propre installation.
 
 ## Démarrer
 Installer Motion-Studio-Setup.exe depuis la dernière version GitHub sur Windows x64. L’application inclut les moteurs de lecture, conversion, HEIC et export ; aucun FFmpeg système n’est requis. Ouvrir Motion Studio depuis le bureau.
