@@ -191,7 +191,7 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
     './media.cjs': {MediaStore, FF: () => 'QA_FFMPEG', extensions: ['mp4', 'png'], probe: async () => { throw Error('Unexpected real delivery probe'); }, run: async () => { throw Error('Unexpected encoder run'); }},
     './production.cjs': {Production}, './assistant.cjs': {AssistantJob}, './catalog.cjs': {Catalog},
     './archive.cjs': {}, './audio-render.cjs': {mix: async (_input, output) => seed(output, 'MIXED')},
-    './quality.cjs': quality, './tool-actions.cjs': toolActions,
+    './creative.cjs': require('../creative.cjs'), './quality.cjs': quality, './tool-actions.cjs': toolActions,
     './video-process.cjs': {upscaleVideo: async (input, output, options) => {
       const gate = deferred(); h.videoCalls.push({input, output, options, gate}); await gate.promise;
       if (options.signal.aborted) throw Error('Agrandissement vidéo annulé');

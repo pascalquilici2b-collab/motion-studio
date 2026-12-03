@@ -726,7 +726,27 @@
     "description": "Bauhaus, isométrie, collage, morphing, pixel art, synthwave et autres styles. Prompts originaux sous licence MIT.",
     "file": "library/mg-styles-15/SKILL.md",
     "source": "https://github.com/Vincentwei1021/mg-styles-15",
-    "version": "0.4.0",
+    "version": "96dbd78980df351f416f2940513c3cb32dfff504",
+    "location": "bundled"
+  },
+  {
+    "id": "character-direction",
+    "displayName": "Jeu du personnage",
+    "description": "Prépare les intentions, poses, contacts et réactions d’un personnage original.",
+    "name": "character-direction",
+    "file": "library/character-direction/SKILL.md",
+    "source": "Motion Studio",
+    "version": "0.5.0",
+    "location": "bundled"
+  },
+  {
+    "id": "musical-motion",
+    "displayName": "Rythme musical",
+    "description": "Relie mouvements et textes aux temps fournis. Impulsions et enveloppes déterministes ; aucune analyse audio automatique.",
+    "name": "musical-motion",
+    "file": "library/musical-motion/SKILL.md",
+    "source": "Motion Studio",
+    "version": "0.5.0",
     "location": "bundled"
   }
 ]

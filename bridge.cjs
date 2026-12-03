@@ -2,6 +2,8 @@
 const fs=require('node:fs'),path=require('node:path'),readline=require('node:readline');
 const home=process.env.MOTION_TEST_HOME||path.join(process.env.APPDATA||path.join(require('node:os').homedir(),'.config'),'Motion Studio');
 const definitions=[
+ ['studio_creative_catalog','Lister les directions visuelles intégrées et les références externes.','creative-catalog',{}],
+ ['studio_creative_direction','Lire la direction visuelle du projet et ses règles, avec priorité au choix manuel.','creative-context',{}],
  ["studio_timing","Lire l’horloge du montage en images et la grille des temps.","timing",{}],
  ["studio_film_contract","Lire le contrat renderAt, les bibliothèques locales et les paramètres du film.","render-contract",{"settings":{"type":"object"}}],
  ["studio_create_film","Créer une source HTML immuable avec partition facultative, sans modifier le montage.","production-create",{"revision":{"type":"integer"},"html":{"type":"string"},"name":{"type":"string"},"settings":{"type":"object"},"score":{"type":"array","items":{"type":"object"}}}],
@@ -39,7 +41,7 @@ async function call(name,data){const cfg=JSON.parse(fs.readFileSync(path.join(ho
 async function processMessage(m){
  if(m.id===undefined)return;
  let result;try{
- if(m.method==='initialize')result={protocolVersion:m.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'motion-studio',version:'0.4.0'},instructions:'Commencer par studio_get_project. Respecter modules et moduleOverrides. Lister les médias avec studio_media ; analyser leurs images avec studio_media_frames. Charger uniquement les compétences sélectionnées via studio_read_skill. Mettre à jour ce projet commun ; ne pas créer un studio parallèle.'};
+ if(m.method==='initialize')result={protocolVersion:m.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'motion-studio',version:JSON.parse(fs.readFileSync(path.join(__dirname,'plugin','.claude-plugin','plugin.json'),'utf8')).version},instructions:'Commencer par studio_get_project. Respecter modules et moduleOverrides. Lire studio_creative_direction pour la direction visuelle ; conserver les choix manuels. Lister les médias avec studio_media ; analyser leurs images avec studio_media_frames. Charger uniquement les compétences sélectionnées via studio_read_skill. Mettre à jour ce projet commun ; ne pas créer un studio parallèle.'};
  else if(m.method==='ping')result={};
  else if(m.method==='tools/list')result={tools:definitions.map(([name,description,action,properties])=>({name,description,inputSchema:{type:'object',properties,required:action==='quality-run'?[]:action==='delivery'?['format']:Object.keys(properties),additionalProperties:false}}))};
  else if(m.method==='tools/call'){const entry=definitions.find(d=>d[0]===m.params.name);if(!entry)throw Error('Outil inconnu');try{const data=await call(entry[2],m.params.arguments||{});result={content:[{type:'text',text:JSON.stringify(data)}]}}catch(e){result={isError:true,content:[{type:'text',text:'Ouvrir Motion Studio si nécessaire. '+e.message}]}}}

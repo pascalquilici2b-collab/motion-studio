@@ -45,6 +45,8 @@ jobs:
           $env:MOTION_EXE=Join-Path $PWD 'dist/win-unpacked/Motion Studio.exe'
           node tests/editor-media.e2e.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/creative.e2e.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Préparer les téléchargements
         shell: pwsh
         run: |

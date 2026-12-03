@@ -4,6 +4,7 @@ const {spawn}=require('node:child_process');const {once}=require('node:events');
 const {initial,validate,validateMedia,sceneFromMedia,splitScene,plan,labels,atomic}=require('./core.cjs');
 const {MediaStore,FF,extensions}=require('./media.cjs');const archives=require('./archive.cjs'),audioRender=require('./audio-render.cjs');
 const Timing=require('./timing.cjs'),{StudioServices}=require('./studio-services.cjs');
+const Creative=require('./creative.cjs');
 const {Readable}=require('node:stream');const {Catalog}=require('./catalog.cjs');const {AssistantJob}=require('./assistant.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'studio-media',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
 app.setName('Motion Studio');
@@ -78,6 +79,9 @@ async function action(name,data={}){
  case 'tools':return toolStatus();
  case 'install':return install(data.id);
  case 'catalog':return catalog();
+ case 'creative-catalog':return Creative.catalog(project.brief);
+ case 'creative-context':return Creative.context(project);
+ case 'reference-open':await shell.openExternal(Creative.reference(data.id).url);return true;
  case 'schema':return {version:2,guide:fs.readFileSync(path.join(resources(),'PROJECT-SCHEMA.md'),'utf8'),example:initial()};
  case 'skill':{const entry=catalog().find(x=>x.id===data.id);if(!entry)throw Error('Compétence inconnue');const file=skillCatalog.file(entry);return {entry,location:path.dirname(file),text:fs.readFileSync(file,'utf8')}}
  case 'render':{if(job?.state==='running')throw Error('Un export est déjà en cours');const output=path.join(root,'exports',`${Date.now()}.mp4`);void render(output);return {output,state:'running'}}

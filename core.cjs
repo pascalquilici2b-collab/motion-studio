@@ -1,5 +1,6 @@
 'use strict';
 const fs=require('node:fs'),crypto=require('node:crypto');
+const Creative=require('./creative.cjs');
 const styles=['editorial','paper','orbit','media'];
 const transforms={fit:'cover',x:0,y:0,scale:1,rotation:0,opacity:1,brightness:1,contrast:1,saturation:1};
 const textStyle={position:'bottom-left',size:.08,color:'#ffffff',animation:'rise',box:false};
@@ -32,7 +33,7 @@ function validate(value){
  for(const l of p.layers){safeId(l.id);if(!['text','image','shape'].includes(l.type)||!finite(l.start,0,14400)||!finite(l.duration,1/p.fps,14400)||!finite(l.x,-100,200)||!finite(l.y,-100,200)||!finite(l.size,.01,2)||!finite(l.opacity??1,0,1)||!['none','fade','rise','pop','type'].includes(l.animation||'none'))throw Error('Calque invalide');if(l.type==='image'&&!assetId(l.sourceId))throw Error('Image du calque invalide');if(l.type==='text'&&(typeof l.text!=='string'||l.text.length>2000||!color(l.color)))throw Error('Texte du calque invalide');if(l.type==='shape'&&(!['rectangle','circle'].includes(l.shape)||!color(l.color)))throw Error('Forme invalide')}
  if(p.productionDocument!==undefined){const d=p.productionDocument;if(!d||typeof d.html!=='string'||Buffer.byteLength(d.html)>2*1024**2||!Array.isArray(d.score)||d.score.length>4096)throw Error('Source de film invalide');d.settings=require('./timing.cjs').options(d.settings)}
  if(p.production!==undefined)p.production=require('./timing.cjs').options(p.production);
- return {...p,brief:String(p.brief||'').slice(0,8000),modules:Array.isArray(p.modules)?[...new Set(p.modules.filter(x=>typeof x==='string'&&x.length<100))].slice(0,100):[],moduleOverrides:Object.fromEntries(Object.entries(p.moduleOverrides||{}).filter(([k,v])=>k.length<100&&typeof v==='boolean').slice(0,100))};
+ return {...p,creativeDirection:Creative.selection(p.creativeDirection),brief:String(p.brief||'').slice(0,8000),modules:Array.isArray(p.modules)?[...new Set(p.modules.filter(x=>typeof x==='string'&&x.length<100))].slice(0,100):[],moduleOverrides:Object.fromEntries(Object.entries(p.moduleOverrides||{}).filter(([k,v])=>k.length<100&&typeof v==='boolean').slice(0,100))};
 }
 function validateMedia(p,store){
  for(const id of p.media)store.get(id);
@@ -57,11 +58,13 @@ function plan(text){
  else required.push(has('html|page|site|interface')?'hyperframes':'remotion');
  if(has('bauhaus|synthwave|vhs|pixel art|hud|isometr|line boil|flat vector|glassmorphism|collage|morph|mg.?styles'))required.push('mg-styles');
  if(has('reference|reprodu|refaire'))required.push('motion2code');
+ if(has('\\b(?:personnages?|mascottes?|cartoons?|emotions?|dessins? animes?)\\b'))required.push('character-direction');
+ if(has('\\b(?:musiques?|musical(?:e|es|s)?|musicaux|bpm|tempos?|beats?|karaokes?|paroles?)\\b'))required.push('musical-motion');
  for(const [id,pattern] of [['captions','sous[ -]?titres?|captions?'],['sound','\\bson\\b|audio|musique|bruitage|voix|parole'],['brand','\\bcharte\\b|\\blogo\\b|identite|\\bmarque\\b'],['materials','textures?|matieres?|materiaux']]){
   (has(pattern)?required:optional).push(id);
  }
  return {required:[...new Set(required)],optional:[...new Set(optional)].filter(x=>!required.includes(x))};
 }
-const labels={'mg-styles':'Quinze styles',direction:'Direction',timing:'Mouvement',quality:'Vérification',blender:'3D',materials:'Matières',papercraft:'Papier découpé',anidoodle:'Dessin',hyperframes:'HTML',remotion:'Composition',motion2code:'Référence vidéo',captions:'Sous-titres',sound:'Son',brand:'Identité'};
+const labels={'character-direction':'Jeu du personnage','musical-motion':'Rythme musical','mg-styles':'Quinze styles',direction:'Direction',timing:'Mouvement',quality:'Vérification',blender:'3D',materials:'Matières',papercraft:'Papier découpé',anidoodle:'Dessin',hyperframes:'HTML',remotion:'Composition',motion2code:'Référence vidéo',captions:'Sous-titres',sound:'Son',brand:'Identité'};
 function atomic(file,value){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(value,null,2));fs.renameSync(tmp,file)}
 module.exports={initial,validate,migrate,validateMedia,sceneFromMedia,splitScene,plan,labels,atomic,transforms,textStyle};

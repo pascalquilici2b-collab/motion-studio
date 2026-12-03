@@ -1,7 +1,7 @@
 {
   "name": "motion-studio",
   "productName": "Motion Studio",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Atelier local de motion design et bibliothèque unifiée de compétences",
   "author": "CDINNOV",
   "private": true,
@@ -34,6 +34,7 @@
     "files": [
       "main.cjs",
       "core.cjs",
+      "creative.cjs",
       "preload.cjs",
       "ui/**",
       "assets/**",

@@ -74,7 +74,7 @@ function harness(settings={}){
   async writeReport(report,folder){reportCalls++;operations.push({type:'report-start',file:normalize(folder)});await settings.reportGate?.promise;if(settings.reportError)throw Error('report failed');put(path.join(folder,'report.json'),JSON.stringify(report));put(path.join(folder,'report.html'),'<html>report</html>');operations.push({type:'report-done',file:normalize(folder)})}
  };
  const imports={
-  'node:fs':guardedFs,'node:path':path,'node:crypto':crypto,'node:events':{once},'node:child_process':{spawn},
+  './creative.cjs':require('../creative.cjs'),'node:fs':guardedFs,'node:path':path,'node:crypto':crypto,'node:events':{once},'node:child_process':{spawn},
   'node:http':{createServer(){const server=new EventEmitter();Object.assign(server,{listen(_port,host,ready){assert.equal(host,'127.0.0.1');queueMicrotask(ready)},address:()=>({port:12345}),closeAllConnections(){this.connectionsClosed=true},close(){this.closed=true}});servers.push(server);return server}},
   electron:{BrowserWindow:FakeWindow,session:{fromPartition(){const session={setPermissionRequestHandler(){},on(){},webRequest:{onBeforeRequest(fn){session.filter=fn}}};sessions.push(session);return session}}},
   './media.cjs':{FF:()=> 'fixture-ffmpeg',async run(){throw Error('Unexpected mux in silent fixture')}},

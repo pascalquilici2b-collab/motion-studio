@@ -1,4 +1,4 @@
-# Motion Studio 0.4
+# Motion Studio 0.5
 
 ## Démarrer
 Installer Motion-Studio-Setup.exe depuis la dernière version GitHub sur Windows x64. L’application inclut les moteurs de lecture, conversion, HEIC et export ; aucun FFmpeg système n’est requis. Ouvrir Motion Studio depuis le bureau.
@@ -15,6 +15,10 @@ Chaque clip peut recevoir un titre et une légende. Image règle cadrage, zoom, 
 Le son d’origine d’un clip peut être réglé ou coupé. Un média audio ajoute une piste indépendante à la tête de lecture. Position, Entrée, Sortie, Vitesse, Volume et fondus restent réglables. Le film dure aussi longtemps que la séquence de plans ; les pistes dépassant sa fin sont coupées à l’export.
 
 ## Créer avec les assistants
+Style ouvre huit directions visuelles : Éditorial, Papier découpé, Schéma technique, Typographie cinétique, Personnage, Pixel, Studio produit et Données. Automatique propose un style d’après les mots du brief ; un choix manuel reste prioritaire si la demande change. Consignes visuelles précise les contraintes. Appliquer la palette reste facultatif. Le choix, les notes et les couleurs suivent l’historique et le .motionpack.
+
+Ces directions guident la prochaine création de Claude ou Codex. Elles n’appliquent pas un filtre aux clips existants ; les cartes sont des repères graphiques, pas le résultat de votre film. Références ouvre les huit dépôts étudiés chez leurs auteurs. Aucun prompt, film, logiciel ou compte externe n’est téléchargé par cette fenêtre.
+
 Décrire le projet dans Demande : les compétences sont présélectionnées. Cocher/décocher librement ; Ajouter ouvre le catalogue. Le recalcul rétablit les choix automatiques. Les informations sont dans les boutons i. Importer une compétence charge un dossier contenant SKILL.md et ses références ; elle est stockée hors de l’application et survit aux mises à jour. Ses scripts ne sont pas exécutés automatiquement.
 
 Créer utilise l’assistant sélectionné : Claude Code avec Opus 5.5 explicite, ou Codex CLI avec le modèle par défaut du CLI. Auto choisit le film libre pour une demande d’animation sans médias ; Montage et Film libre restent sélectionnables. Essai utilise un effort medium, Final un effort high. Il lit les compétences sélectionnées et les miniatures, puis renvoie un montage structuré contrôlé par l’app. Les comptes et quotas restent personnels. Une erreur, un quota atteint ou une modification concurrente conserve le projet en cours. Le panneau Opérations suit la création et permet l’annulation. Le film libre crée une source HTML, la rend et ajoute le résultat comme nouveau plan ; les plans existants restent présents.
@@ -42,6 +46,8 @@ Les données et médias se trouvent dans %APPDATA%/Motion Studio ; les exports d
 Les compétences personnelles ajoutées après installation restent locales : les importer également sur le poste du collègue. Le partage .motionpack inclut le montage et les médias, pas les comptes ni ces compétences.
 
 ## Films libres et contrôles
+Jeu du personnage et Rythme musical complètent les compétences proposées pour les briefs correspondants ; leurs cases restent modifiables. Les films libres disposent de beatPulse, envelope et cue dans MotionMath pour calculer impulsions, enveloppes fournies et progression de textes depuis le temps. Ces aides n’analysent pas la musique et ne transcrivent pas les paroles. Utiliser ses propres médias et des temps vérifiés.
+
 Films conserve chaque source HTML et son timing.json. Rendre refait les images ; Ajouter insère le résultat à la fin du montage. Sources ouvre le dossier du film. Pour modifier un film ajouté, décrire la modification et choisir Film libre : l’assistant reçoit sa source précédente. La dernière source ajoutée et sa partition suivent le .motionpack ; les autres versions restent dans le dossier local productions.
 
 Les réglages de Production fixent durée, BPM, boucle, ressort et largeur minimale du sujet. Three.js r187, GSAP 3.15.1 et Lottie 5.13 sont disponibles localement. Les scènes générées sont isolées : pas d’accès aux fichiers arbitraires ni au réseau. Elles accèdent aux seuls médias de leur projet. Le son synthétisé provient de la partition ; du WebAudio joué dans un HTML ne serait pas enregistré. Les pistes audio du montage restent réglables après ajout du film.

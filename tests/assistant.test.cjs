@@ -31,7 +31,7 @@ function load(source,filename,imports,globals={}){
   return module.exports;
 }
 const blockedFs=new Proxy({}, {get(_target,key){throw Error('QA blocked core filesystem access: '+String(key))}});
-const core=load(coreSource,'core.cjs (validation dependency)',{'node:fs':blockedFs,'node:crypto':crypto});
+const core=load(coreSource,'core.cjs (validation dependency)',{'node:fs':blockedFs,'node:crypto':crypto,'./creative.cjs':require('../creative.cjs')});
 
 function harness(options={}){
   const env={USERPROFILE:path.resolve('C:/motion-qa/fake-user'),QA_TEST:'no-account'};
@@ -66,7 +66,7 @@ function harness(options={}){
   const validators={validate(value){trace.push('validate');return core.validate(value)},
     validateMedia(value,store){trace.push('validateMedia');return core.validateMedia(value,store)}};
   const api=load(assistantSource,'assistant.cjs (isolated)',{
-    'node:fs':fakeFs,'node:path':path,'node:crypto':crypto,
+    'node:fs':fakeFs,'node:path':path,'node:crypto':crypto,'./creative.cjs':require('../creative.cjs'),
     'node:child_process':fakeProcesses,'./core.cjs':validators,'node:string_decoder':{StringDecoder}
   },{process:{env},AbortController,setTimeout:setTimer,clearTimeout:clearTimer});
   const asset={id:VIDEO,name:'clip.mp4',kind:'video',duration:12,width:1920,height:1080,audio:'audio.wav',thumbnail:'thumb.png'};

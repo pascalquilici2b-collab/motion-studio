@@ -5,5 +5,45 @@ function beatFrame(beat,fps,bpm){return Math.round(beat*60*fps/bpm)}
 function phase(t,duration){return ((t%duration)+duration)%duration/duration}
 function squash(y){return {x:1/Math.sqrt(y),y,z:1/Math.sqrt(y)}}
 function seeded(seed){let n=seed>>>0;return ()=>{n=(Math.imul(1664525,n)+1013904223)>>>0;return n/4294967296}}
-const api={spring,beatFrame,phase,squash,seeded,clamp};if(typeof module!=='undefined')module.exports=api;else g.MotionMath=api;
+function beatPulse(t,bpm=120,offset=0,decay=8){
+  if(![t,bpm,offset,decay].every(Number.isFinite)||bpm<=0||decay<0)throw Error('Impulsion invalide');
+  if(t<offset)return 0;
+  let beats=(t-offset)*bpm/60;
+  // Avoid overflowing intermediate products or differences of finite inputs.
+  if(!Number.isFinite(beats))beats=(t/60-offset/60)*bpm;
+  if(!Number.isFinite(beats)){
+    const period=60/bpm;
+    beats=(t%period)/period-(offset%period)/period;
+  }
+  let fraction=beats%1;
+  if(fraction<0)fraction+=1;
+  return Math.exp(-decay*fraction);
+}
+function cue(t,start,end){
+  if(![t,start,end].every(Number.isFinite)||end<=start)throw Error('Repère invalide');
+  if(t<start)return {active:false,progress:0};
+  if(t>=end)return {active:false,progress:1};
+  const span=end-start;
+  const progress=Number.isFinite(span)?(t-start)/span:(t/2-start/2)/(end/2-start/2);
+  return {active:true,progress:clamp(progress)};
+}
+function envelope(t,points){
+  if(!Number.isFinite(t)||!Array.isArray(points))throw Error('Enveloppe invalide');
+  let previous=-Infinity;
+  for(const point of points){
+    if(!Array.isArray(point)||point.length!==2||!Number.isFinite(point[0])||!Number.isFinite(point[1])||point[0]<=previous)throw Error('Enveloppe invalide');
+    previous=point[0];
+  }
+  if(!points.length)return 0;
+  if(t<=points[0][0])return points[0][1];
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i];
+    if(t<=b[0]){
+      const u=cue(t,a[0],b[0]).progress;
+      return (1-u)*a[1]+u*b[1];
+    }
+  }
+  return points[points.length-1][1];
+}
+const api={spring,beatFrame,phase,squash,seeded,clamp,beatPulse,envelope,cue};if(typeof module!=='undefined')module.exports=api;else g.MotionMath=api;
 })(globalThis);

@@ -14,7 +14,7 @@ function load(source,imports,globals={}){
   require(name){assert.ok(Object.hasOwn(imports,name),'Blocked import: '+name);return imports[name]},...globals},{timeout:1000});
  return module.exports;
 }
-const core=load(fs.readFileSync(path.join(base,'core.cjs'),'utf8'),{'node:crypto':crypto,
+const core=load(fs.readFileSync(path.join(base,'core.cjs'),'utf8'),{'node:crypto':crypto,'./creative.cjs':require('../creative.cjs'),
  'node:fs':new Proxy({},{get(_target,key){throw Error('Blocked core fs: '+String(key))}})});
 const tick=async()=>{await Promise.resolve();await Promise.resolve();await Promise.resolve()};
 function deferred(){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no});return {promise,resolve,reject}}
@@ -50,7 +50,7 @@ function harness(settings={}){
    children.push(child);return child;
   }
  };
- const api=load(source,{'node:fs':fakeFs,'node:path':path,'node:crypto':crypto,'node:child_process':fakeProcesses,
+ const api=load(source,{'node:fs':fakeFs,'node:path':path,'node:crypto':crypto,'./creative.cjs':require('../creative.cjs'),'node:child_process':fakeProcesses,
   './core.cjs':{validate(p){trace.push('validate');return core.validate(p)},validateMedia(p,s){trace.push('media');return core.validateMedia(p,s)}},'node:string_decoder':{StringDecoder}},
   {process:{env,arch},AbortController,setTimeout(fn,ms){const id=++sequence;timers.set(id,{fn,at:now+ms});return {id,unref(){}}},clearTimeout(t){timers.delete(t?.id)}});
  const project=clone(core.validate({...core.initial(),revision:7,brief:'HTML & $(must-stay-data)',modules:['quality'],moduleOverrides:{sound:false},media:[VIDEO]}));
@@ -77,6 +77,12 @@ function harness(settings={}){
 }
 const html={html:'<!doctype html><html><body>Café 🎬</body></html>',note:'Animation prête'};
 const note={midi:60,frame:0,durationFrames:30,gain:0.5};
+for(const provider of ['claude','codex'])test(`creative direction reaches ${provider} and cannot be replaced by its edit response`,()=>{
+ const h=harness();h.project.creativeDirection={styleId:'blueprint',notes:'Garder les traits lisibles'};
+ h.run({provider});const prompt=h.children[0].prompt;assert.ok(prompt.includes('Schéma technique'));assert.ok(prompt.includes('Garder les traits lisibles'));
+ const response=clone(h.project);response.creativeDirection={styleId:'pixel',notes:'changed by model'};
+ h.finish({project:response,note:'ok'});assert.equal(h.job.job.state,'done');assert.deepEqual(h.saves[0].value.creativeDirection,h.project.creativeDirection);
+});
 function failed(h,pattern){assert.equal(h.job.job.state,'error');assert.equal(h.saves.length,0);assert.equal(h.artifacts.length,0);if(pattern)assert.match(h.job.job.error,pattern)}
 
 test('v4 defaults and explicit options are recorded without changing the existing API',()=>{

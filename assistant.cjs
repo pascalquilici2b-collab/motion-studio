@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{spawn,spawnSync}=require('node:child_process');
 const {validate,validateMedia}=require('./core.cjs');
+const Creative=require('./creative.cjs');
 const {StringDecoder}=require('node:string_decoder');
 const MAX_RUNTIME_MS=10*60*1000, STOP_GRACE_MS=1000, MAX_OUTPUT_BYTES=10000000, MAX_HTML_BYTES=2000000;
 const PROVIDERS={claude:{label:'Claude',client:'Claude Code'},codex:{label:'Codex',client:'Codex CLI'}};
@@ -158,7 +159,7 @@ class AssistantJob{
   const accept=data=>{
    if(mode==='edit'){
     if(!data?.project||typeof data.project!=='object'||Array.isArray(data.project))throw Error(label+' n’a pas renvoyé de montage exploitable');
-    const next=validateMedia(validate({...data.project,version:2,revision:snapshot.revision,brief:snapshot.brief,modules:snapshot.modules,moduleOverrides:snapshot.moduleOverrides,media:snapshot.media}),store);
+    const next=validateMedia(validate({...data.project,version:2,revision:snapshot.revision,brief:snapshot.brief,modules:snapshot.modules,moduleOverrides:snapshot.moduleOverrides,creativeDirection:snapshot.creativeDirection,media:snapshot.media}),store);
     const saved=save(next,snapshot.revision);
     job.revision=saved.revision;job.note=String(data.note||'').slice(0,200);finish();
     return;
@@ -185,7 +186,7 @@ class AssistantJob{
   try{
    if(active.finished)return job;
    const assets=snapshot.media.map(id=>{const a=store.get(id);return {id,name:a.name,kind:a.kind,duration:a.duration,width:a.width,height:a.height,audio:!!a.audio,thumbnail:a.thumbnail?store.file(id,'thumb'):null}});
-   const context=JSON.stringify({request:snapshot.brief,project:snapshot,media:assets,skills,...(mode==='html'?{contract}:{})},null,2);
+   const context=JSON.stringify({request:snapshot.brief,project:snapshot,creativeDirection:Creative.context(snapshot),media:assets,skills,...(mode==='html'?{contract}:{})},null,2);
    const system=mode==='html'?HTML_SYSTEM:SYSTEM;
    const score={type:'array',maxItems:4096,items:{type:'object',required:['midi','frame','durationFrames','gain'],properties:{midi:{type:'integer',minimum:0,maximum:127},frame:{type:'integer',minimum:0},durationFrames:{type:'integer',minimum:1},gain:{type:'number',minimum:0,maximum:1}},additionalProperties:false}};
    const schema={type:'object',required:[mode==='html'?'html':'project','note'],properties:mode==='html'?{html:{type:'string',maxLength:MAX_HTML_BYTES},note:{type:'string'},score}:{project:{type:'object'},note:{type:'string'}},additionalProperties:false};

@@ -10,6 +10,7 @@ Chaque média est identifié par le SHA-256 de son original. Le registre contien
 ## Champs
 - version:2, revision entier, name, format 16:9 / 9:16 / 1:1, resolution 720 / 1080 / 2160, fps 24 / 25 / 30 / 50 / 60, accent/background hex.
 - brief, modules, moduleOverrides : choix automatiques et exceptions manuelles. Ne pas réactiver une compétence retirée manuellement.
+- creativeDirection : {styleId, notes}. styleId vaut auto, editorial, paper, blueprint, kinetic, cartoon, pixel, product ou data ; notes est une chaîne de 0 à 3000 caractères. Absent sur les anciens projets : auto et notes vides. Un choix manuel reste prioritaire sur les suggestions du brief. Le guide résolu est disponible via studio_creative_direction et inclus dans le contrat des films et le contexte des deux assistants. Il ne modifie pas les médias ni les compétences.
 - scenes : id, kind title/media, sourceId si média, style editorial/paper/orbit/media, title/subtitle, duration, in, speed.
 - transform : fit cover/contain, x/y en pourcentage, scale, rotation degrés, opacity, brightness, contrast, saturation.
 - text : position bottom-left/bottom-center/center/top-left, size fraction du petit côté, color, animation none/fade/rise/type, box.
