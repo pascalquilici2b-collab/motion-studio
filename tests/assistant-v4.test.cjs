@@ -219,8 +219,8 @@ for(const provider of ['claude','codex']){
 for(const [label,options,pattern] of [
  ['missing final file',{missingFile:true},/ENOENT/],['malformed final JSON',{fileText:'not JSON'},undefined],['truncated final JSON',{fileText:'{"html":'},undefined],
  ['no stdout fallback',{missingFile:true,out:JSON.stringify({type:'item.completed',item:{type:'agent_message',text:JSON.stringify(html)}})},/ENOENT/],
- ['quota after long diagnostics',{code:1,out:JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'a'.repeat(4000)}})+'\n'+JSON.stringify({type:'turn.failed',error:{message:'429 usage_limit exceeded'}})},/quota Codex/],
- ['error with successful exit',{out:'{"type":"error","message":"rate limit"}\n'},/quota Codex/],
+ ['quota after long diagnostics',{code:1,out:JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'a'.repeat(4000)}})+'\n'+JSON.stringify({type:'turn.failed',error:{message:'429 usage_limit exceeded'}})},/quota ChatGPT/],
+ ['error with successful exit',{out:'{"type":"error","message":"rate limit"}\n'},/quota ChatGPT/],
  ['failed turn with successful exit',{out:'{"type":"turn.failed","error":{"message":"Please login"}}\n'},/compte dans Codex CLI/],
  ['error item',{out:'{"type":"item.completed","item":{"type":"error","message":"tool failed"}}\n'},/tool failed/],
  ['nonzero exit despite valid artifact',{code:1,stderr:'connection lost'},/connection lost/],['signal exit',{code:null,out:''},/interrompu/],
