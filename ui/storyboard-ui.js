@@ -66,10 +66,20 @@
   if(!items.length)v.skillList.append(make('p','','Aucune compétence trouvée.'));
  }
  async function checkCurrent(w){
-  const serial=w.statusRead=(w.statusRead||0)+1,version=w.draft.version;w.checking=true;update();
-  try{const packet=await api.call('storyboard-get',{id:w.draft.id});if(serial!==w.statusRead||version!==w.draft.version)return;w.stale=!!packet.stale;w.conflict=packet.draft?.version!==w.draft.version;w.checkError=false;}
-  catch(e){if(serial===w.statusRead){w.checkError=true;w.saveError=true;}throw e;}
-  finally{if(serial===w.statusRead)w.checking=false;update();}
+  const anchor={project:p,generation,revision:p.revision,version:w.draft.version};
+  const same=a=>a&&a.project===anchor.project&&a.generation===anchor.generation&&a.revision===anchor.revision&&a.version===anchor.version;
+  if(!dirty&&!savePromise&&!w.checkError&&same(w.checked))return;
+  if(same(w.pendingCheck?.anchor))return w.pendingCheck.promise;
+  const serial=w.statusRead=(w.statusRead||0)+1,pending={anchor};w.pendingCheck=pending;w.checking=true;update();
+  pending.promise=(async()=>{
+   try{
+    const packet=await api.call('storyboard-get',{id:w.draft.id});if(serial!==w.statusRead||anchor.version!==w.draft.version)return;
+    if(p!==anchor.project||generation!==anchor.generation||p.revision!==anchor.revision){await checkCurrent(w);return;}
+    w.stale=!!packet.stale;w.conflict=packet.draft?.version!==w.draft.version;w.checkError=false;
+    if(!dirty&&!savePromise)w.checked=anchor;
+   }catch(e){if(serial===w.statusRead){w.checkError=true;w.saveError=true;}throw e;}
+   finally{if(w.pendingCheck===pending)w.pendingCheck=null;if(serial===w.statusRead)w.checking=false;update();}
+  })();return pending.promise;
  }
  function field(v,parent,label,value,fn,{type='textarea',max=8000,required=false,min,step}={}){
   const wrap=make('label','field storyboard-field'),caption=make('span','feature-label',label),n=make(type==='textarea'?'textarea':'input');
@@ -129,6 +139,9 @@
   v.historySelect.replaceChildren();for(const h of v.history){const o=make('option','',h.reformulation.slice(0,65)+' · v'+h.version);o.value=h.id;v.historySelect.append(o);}v.historySelect.value=v.work?.draft.id||'';v.historyLabel.hidden=v.history.length<2;
   if(v.work?.conflict)v.errorMessage='Ce scénario a été modifié ailleurs. Vos modifications sont conservées dans ce panneau.';
   await refreshRouting(v);await flush();assertLive(v);if(p!==anchor.project||generation!==anchor.generation||dirty||savePromise)throw obsolete;
+  // Keep the new proposal busy until its routing save has also been checked.
+  // A later echo of that same project revision then reuses this validation.
+  if(v.work)await checkCurrent(v.work);assertLive(v);
   update(v);return packet;
   }finally{if(serial===readSerial){v.reading=false;update(v);}}
  }

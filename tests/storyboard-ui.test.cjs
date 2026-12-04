@@ -182,3 +182,19 @@ test('beforeClose trusts semantic freshness for all edited copies after a module
  h.context.modal('Mises à jour');h.context.p.revision=8;await h.context.StoryboardUI.beforeClose();
  assert.equal(h.items[0].content.audio,'Voix relue.');assert.equal(h.calls.find(x=>x.name==='storyboard-save').args.revision,8);
 });
+
+
+test('routing autosave validates freshness before enabling Create; its late project echo cannot disable it again',async()=>{
+ let h;h=harness(draft(),{'storyboard-get':args=>({draft:structuredClone(h.items.find(d=>d.id===args.id)||h.items[0]),history:[],stale:false})});await h.init();await h.open();
+ h.context.calculate=async()=>{if(!h.context.p.modules.includes('papercraft')){h.context.p.modules=['papercraft'];h.context.dirty=true;}};
+ h.context.flush=async()=>{if(h.context.dirty){h.context.p.revision++;h.context.dirty=false;}};
+ await h.done(draft('new-route',4));assert.equal(h.context.p.revision,5);assert.equal(h.button('Créer la vidéo').disabled,false);
+ const echo=h.context.StoryboardUI.projectChanged();assert.equal(h.button('Créer la vidéo').disabled,false,'a validated routing save must not cause another disabled interval');await echo;
+ assert.equal(h.button('Créer la vidéo').disabled,false);
+});
+
+test('freshness cached for a routing save never hides a later creative change',async()=>{
+ let h,stale=false;h=harness(draft(),{'storyboard-get':args=>({draft:structuredClone(h.items.find(d=>d.id===args.id)||h.items[0]),history:[],stale})});await h.init();await h.open();h.edit('Reformulation complète','Copie manuelle conservée.');
+ h.context.p.revision++;h.context.p.brief='Une autre vidéo';stale=true;const checking=h.context.StoryboardUI.projectChanged();assert.equal(h.button('Créer la vidéo').disabled,true);await checking;
+ assert.equal(h.button('Créer la vidéo').disabled,true);assert.equal(h.field('Reformulation complète').value,'Copie manuelle conservée.');
+});

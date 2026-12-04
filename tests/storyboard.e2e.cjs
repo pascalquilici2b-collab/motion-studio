@@ -52,7 +52,7 @@ if(process.versions.electron&&process.type==='browser'&&process.argv.includes('-
      const trace=(type,detail={})=>test.trace.push({type,at:Date.now(),id:job.id,...structuredClone(detail)});
      const emit=()=>{trace('job',{job});this.notify({type:'assistant',job:{...job}});};emit();
      if(outcome==='hold')return job;
-     active.timer=setTimeout(async()=>{
+     const complete=async()=>{
       try{
        if(signal.signal.aborted)return;if(outcome==='error')throw Error('Échec synthétique de préparation');
        if(options.mode==='storyboard'){
@@ -75,7 +75,9 @@ if(process.versions.electron&&process.type==='browser'&&process.argv.includes('-
        if(signal.signal.aborted)return;job.state='done';job.progress=100;
       }catch(e){if(signal.signal.aborted)return;job.state='error';job.error=e.message;}
       finally{if(this.active===active)this.active=null;if(!signal.signal.aborted)emit();}
-     },outcome==='slow'?900:150);
+     };
+     if(outcome==='manual')globalThis.completeStoryboardTest={id:job.id,run:complete};
+     else active.timer=setTimeout(complete,150);
      return job;
     };
     AssistantJob.prototype.cancel=function(){if(!this.active)return;this.active.signal.abort();clearTimeout(this.active.timer);this.active=null;this.job.state='cancelled';this.notify({type:'assistant',job:{...this.job}});};
@@ -140,15 +142,17 @@ if(process.versions.electron&&process.type==='browser'&&process.argv.includes('-
    await panel().getByText('Le projet a changé. Régénérez le scénario avant de créer la vidéo.',{exact:true}).waitFor();assert.equal(await create().isDisabled(),true);
    await panel().getByRole('button',{name:'Régénérer',exact:true}).click();await waitReady();assert.equal(await create().isDisabled(),false);assert.equal((await modes()).filter(m=>m!=='storyboard').length,1);
    // Completion cannot reopen a closed dialog. Reopening fetches the latest.
-   const slowId=await app.evaluate(()=>{globalThis.storyboardTest.next='slow';return 'synthetic-'+(globalThis.storyboardTest.serial+1);});await panel().getByRole('button',{name:'Régénérer',exact:true}).click();
-   await waitJob(slowId,'running');await close();
-   await waitJob(slowId,'done');
+   const deferredId=await app.evaluate(()=>{globalThis.storyboardTest.next='manual';return 'synthetic-'+(globalThis.storyboardTest.serial+1);});await panel().getByRole('button',{name:'Régénérer',exact:true}).click();
+   await waitJob(deferredId,'running');await close();
+   assert.equal(await page.locator('#modal').evaluate(d=>d.open),false);
+   await app.evaluate(async(_,id)=>{const pending=globalThis.completeStoryboardTest;if(pending?.id!==id)throw Error('Missing deferred storyboard job '+id);delete globalThis.completeStoryboardTest;await pending.run();},deferredId);
+   await waitJob(deferredId,'done');
    assert.equal(await page.locator('#modal').evaluate(d=>d.open),false);
    await page.getByRole('button',{name:'Scénario',exact:true}).click();await waitReady();
    assert.deepEqual(errors,[]);
    const result={ok:true,preview,checks:['prepare-only','full-reformulation','edit/save','regenerate-only','cancel','failure-preservation','approved-create','stale','late-completion','native-capture'],limitation:'Synthetic assistant callbacks; no model, generated-media quality or private project tested.'};
    fs.writeFileSync(path.join(data,'result.json'),JSON.stringify(result,null,2));await diagnostics();console.log(JSON.stringify(result));
-  }catch(e){await diagnostics(e).catch(error=>console.error('Diagnostic: '+error.message));console.error('Artifacts: '+data);throw e;}
+  }catch(e){console.error(e.stack||e);await diagnostics(e).catch(error=>console.error('Diagnostic: '+error.message));console.error('Artifacts: '+data);throw e;}
   finally{await app.evaluate(({app})=>app.exit(0)).catch(()=>{});await app.close().catch(()=>{});}
  })().catch(e=>{console.error(e);process.exitCode=1;});
 }
