@@ -1,7 +1,7 @@
 (() => {
  'use strict';
  const copies=new Map(),obsolete=Symbol('obsolete');
- let view=null,operation=null,known=false,started=false,jobEvents=0,readSerial=0,cancelling=false,closing=false,closePromise=null;
+ let view=null,operation=null,known=false,started=false,jobEvents=0,readSerial=0,routeEpoch=0,recommendTimer=null,cancelling=false,closing=false,closePromise=null;
  const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
  const live=v=>!!v&&v===view&&v.epoch===modalEpoch&&$('modal').open&&v.root.isConnected;
  const assistantBusy=()=>jobs.assistant?.state==='running'||jobs.assistant?.stopping;
@@ -11,7 +11,7 @@
  function entry(){const b=$('storyboardBtn');if(b)b.hidden=!known&&jobs.assistant?.mode!=='storyboard';if($('generateBtn'))$('generateBtn').disabled=closing||!!operation||!!assistantBusy();}
  function assertLive(v){if(!live(v)||closing)throw obsolete;}
  function assertProject(a){if(p!==a.project||generation!==a.generation||p.revision!==a.revision||dirty||savePromise)throw Error('Le projet a changé ou n’a pas été enregistré. Rouvrez le scénario.');}
- async function checkpoint(v){const project=p,gen=generation;await flush();assertLive(v);if(p!==project||generation!==gen||dirty||savePromise)throw Error('Le projet n’a pas été enregistré. Vérifiez-le avant de continuer.');return {project,generation:gen,revision:p.revision};}
+ async function checkpoint(v){const project=p,gen=generation;await refreshRouting(v);await flush();assertLive(v);if(p!==project||generation!==gen||dirty||savePromise)throw Error('Le projet n’a pas été enregistré. Vérifiez-le avant de continuer.');return {project,generation:gen,revision:p.revision};}
  function adopt(packet){
   if(!packet||!Object.hasOwn(packet,'draft'))throw Error('Scénario indisponible.');
   const draft=packet.draft;known=known||!!draft;entry();if(!draft)return null;
@@ -19,12 +19,12 @@
   let w=copies.get(draft.id);
   if(!w||!hasEdits(w)){w={draft:structuredClone(draft),content:structuredClone(draft.content),edits:0,saved:0,conflict:false};copies.set(draft.id,w);}
   else w.conflict=w.draft.version!==draft.version;
-  w.stale=!!packet.stale||draft.baseRevision!==p.revision;
+  w.stale=!!packet.stale;
   return w;
  }
  function update(v=view){
   entry();if(!live(v))return;
-  const w=v.work,busy=closing||!!operation||!!assistantBusy(),preparing=planning()||operation?.label==='preparation';
+  const w=v.work,busy=closing||!!operation||!!assistantBusy()||!!v.reading,preparing=planning()||operation?.label==='preparation';
   v.editor.hidden=!w;v.editor.disabled=busy||!!w?.stale||!!w?.conflict;
   v.stale.hidden=!w?.stale;v.conflict.hidden=!w?.conflict;
   v.stale.textContent=hasEdits(w)?'Le projet a changé. Les modifications non enregistrées restent dans ce panneau. Régénérer utilise la version enregistrée et les modifications demandées.':'Le projet a changé. Régénérez le scénario avant de créer la vidéo.';
@@ -32,9 +32,10 @@
   const state=cancelling||jobs.assistant?.stopping?'Arrêt en cours…':preparing?'Préparation du scénario…':operation?.label==='save'?'Enregistrement…':operation?.label==='create'?'Création…':operation?.label==='load'?'Chargement…':v.message|| (hasEdits(w)?'Modifications non enregistrées':'');
   if(v.status.textContent!==state)v.status.textContent=state;
   v.error.hidden=!v.errorMessage;v.error.textContent=v.errorMessage||'';
-  v.regenerate.disabled=busy;v.feedback.disabled=busy;v.create.disabled=busy||!w||w.stale||w.conflict;
+  v.regenerate.disabled=busy;v.feedback.disabled=busy;v.create.disabled=busy||!w||w.stale||w.conflict||!!w.checking||!!w.checkError;
+  if(v.skills)v.skills.disabled=busy||!w||w.stale||w.conflict;
   v.historySelect.disabled=busy;v.conflict.disabled=busy;
-  v.discardBox.hidden=![...copies.values()].some(copy=>hasEdits(copy)&&(copy.stale||copy.conflict||copy.saveError||copy.draft.baseRevision!==p.revision));v.discard.disabled=busy;
+  v.discardBox.hidden=![...copies.values()].some(copy=>hasEdits(copy)&&(copy.stale||copy.conflict||copy.saveError));v.discard.disabled=busy;
   v.cancel.hidden=!planning();v.cancel.disabled=cancelling||!!jobs.assistant?.stopping;
   if(w){const frames=w.content.scenes.reduce((n,s)=>n+(Number(s.duration)>0?Math.max(Math.ceil(.1*p.fps),Math.round(s.duration*p.fps)):0),0);v.summary.textContent=w.content.scenes.length+' plans · '+(frames/p.fps).toLocaleString('fr-FR',{maximumFractionDigits:3})+' s';}
  }
@@ -45,7 +46,31 @@
   return token.promise;
  }
  function action(name,icon,fn,cls='secondary compact'){const b=make('button',cls,name);b.type='button';b.prepend(UI.icon(icon));b.onclick=fn;return b;}
- function change(v){v.work.edits++;v.message='';update(v);}
+ function change(v){v.work.edits++;v.message='';++routeEpoch;if(typeof calculate==='function'){clearTimeout(recommendTimer);recommendTimer=setTimeout(()=>{if(!operation&&!closing)void refreshRouting(v).catch(e=>{if(live(v)){v.errorMessage=textError(e);update(v);}});},300);}update(v);}
+ async function refreshRouting(v){
+  const w=v?.work;if(!live(v)||!w||w.stale||w.conflict||typeof calculate!=='function')return;clearTimeout(recommendTimer);recommendTimer=null;
+  const serial=++routeEpoch,edits=w.edits;
+  await calculate(true,w.content,()=>live(v)&&v.work===w&&w.edits===edits&&serial===routeEpoch&&!w.stale);
+ }
+ function routingChanged(){
+  const v=view;if(!live(v)||!v.skills||typeof choice!=='function')return;
+  const focused=document.activeElement,scope=v.skills.contains(focused)?focused.dataset.module:null,inBank=v.skillList.contains(focused);
+  v.recommended.replaceChildren(...routeIds().map(id=>choice(id,'skill-choice')));
+  v.tools.replaceChildren();for(const tool of routing.toolSuggestions||[]){const names={native:'Moteur intégré',blender:'Blender',comfy:'ComfyUI',remotion:'Remotion',hyperframes:'HyperFrames',rembg:'Détourage',realesrgan:'Agrandissement',excalidraw:'Excalidraw','open-design':'Open Design'},name=names[tool.id]||tool.id,line=make('div','storyboard-tool');line.append(UI.icon(UI.toolIcon?.(tool.id==='native'?'core':tool.id)||'box'),make('span','',name),make('span',tool.status==='selected'?'':'optional-label',tool.status==='selected'?'Proposé':tool.status==='optional'?'Optionnel':'À vérifier'),UI.info(name,tool.reason||''));v.tools.append(line);}
+  if(v.bank.open)paintBank(v);if(scope)(inBank?v.skillList:v.recommended).querySelector?.('[data-module="'+CSS.escape(scope)+'"]')?.focus({preventScroll:true});
+ }
+ function paintBank(v){
+  const q=v.skillSearch.value.trim().toLocaleLowerCase('fr');
+  const items=catalog.filter(x=>(display(x.id)+' '+x.id+' '+detail(x.id)).toLocaleLowerCase('fr').includes(q));
+  v.skillList.replaceChildren(...items.map(x=>choice(x.id,'skill-option')));
+  if(!items.length)v.skillList.append(make('p','','Aucune compétence trouvée.'));
+ }
+ async function checkCurrent(w){
+  const serial=w.statusRead=(w.statusRead||0)+1,version=w.draft.version;w.checking=true;update();
+  try{const packet=await api.call('storyboard-get',{id:w.draft.id});if(serial!==w.statusRead||version!==w.draft.version)return;w.stale=!!packet.stale;w.conflict=packet.draft?.version!==w.draft.version;w.checkError=false;}
+  catch(e){if(serial===w.statusRead){w.checkError=true;w.saveError=true;}throw e;}
+  finally{if(serial===w.statusRead)w.checking=false;update();}
+ }
  function field(v,parent,label,value,fn,{type='textarea',max=8000,required=false,min,step}={}){
   const wrap=make('label','field storyboard-field'),caption=make('span','feature-label',label),n=make(type==='textarea'?'textarea':'input');
   n.setAttribute('aria-label',label);if(type==='textarea'){n.rows=3;n.maxLength=max;}else{n.type=type;if(type==='text')n.maxLength=max;if(min!==undefined)n.min=min;if(step!==undefined)n.step=step;}
@@ -98,23 +123,28 @@
   v.list=make('ol','storyboard-scenes');v.editor.append(v.list);v.add=action('Ajouter un plan','plus',()=>{if(c.scenes.length>=40)return;c.scenes.push({title:'Nouveau plan',description:'',motion:'',duration:2,screenText:'',audio:'',sourceIds:[]});change(v);scenes(v,c.scenes.length-1);});v.editor.append(v.add);scenes(v);update(v);
  }
  async function fetchDraft(v,anchor,id){
-  const serial=++readSerial,packet=await api.call('storyboard-get',id?{id}:{});assertLive(v);if(serial!==readSerial)throw obsolete;assertProject(anchor);
+  const serial=++readSerial;v.reading=true;update(v);
+  try{const packet=await api.call('storyboard-get',id?{id}:{});assertLive(v);if(serial!==readSerial)throw obsolete;assertProject(anchor);
   v.work=adopt(packet);v.history=packet.history||[];paint(v);
   v.historySelect.replaceChildren();for(const h of v.history){const o=make('option','',h.reformulation.slice(0,65)+' · v'+h.version);o.value=h.id;v.historySelect.append(o);}v.historySelect.value=v.work?.draft.id||'';v.historyLabel.hidden=v.history.length<2;
   if(v.work?.conflict)v.errorMessage='Ce scénario a été modifié ailleurs. Vos modifications sont conservées dans ce panneau.';
+  await refreshRouting(v);await flush();assertLive(v);if(p!==anchor.project||generation!==anchor.generation||dirty||savePromise)throw obsolete;
   update(v);return packet;
+  }finally{if(serial===readSerial){v.reading=false;update(v);}}
  }
  async function save(v,anchor){
   const w=v.work;if(!hasEdits(w))return;
+  await checkCurrent(w);assertLive(v);assertProject(anchor);
   if(w.stale||w.conflict)throw Error('Le scénario a changé. Régénérez-le ou rechargez la version enregistrée.');
   validate(v);assertProject(anchor);assertLive(v);
   const edits=w.edits;let draft;
   try{draft=await api.call('storyboard-save',{id:w.draft.id,version:w.draft.version,content:structuredClone(w.content),revision:p.revision});}catch(e){w.saveError=true;throw e;}
-  w.draft=structuredClone(draft);w.saved=edits;w.saveError=false;if(w.edits===edits)w.content=structuredClone(draft.content);assertProject(anchor);assertLive(v);paint(v);
+  w.draft=structuredClone(draft);w.saved=edits;w.saveError=false;w.conflict=false;if(w.edits===edits)w.content=structuredClone(draft.content);assertProject(anchor);assertLive(v);paint(v);
  }
  async function plan(v,anchor){
   if(assistantBusy())throw Error('Attendez la fin de l’opération en cours.');
   if(v.work&&!v.work.stale)await save(v,anchor);
+  anchor=await checkpoint(v);
   assertProject(anchor);assertLive(v);if(!p.brief.trim())throw Error('Décrivez votre vidéo dans Demande.');
   operation.label='preparation';update(v);const event=jobEvents;
   const data={revision:p.revision,provider:$('provider').value,mode:$('creationMode').value,effort:$('effort').value,settings:structuredClone(p.production||{})};
@@ -126,7 +156,7 @@
  async function create(v){
   if(!v.work||v.work.stale||v.work.conflict||assistantBusy())return;
   return task(v,'create',async()=>{
-   const anchor=await checkpoint(v);await save(v,anchor);assertLive(v);assertProject(anchor);
+   let anchor=await checkpoint(v);await save(v,anchor);anchor=await checkpoint(v);assertLive(v);assertProject(anchor);
    const w=v.work,packet=await api.call('storyboard-get',{id:w.draft.id});assertLive(v);assertProject(anchor);
    if(packet.stale){w.stale=true;throw Error('Le projet a changé. Régénérez le scénario avant de créer la vidéo.');}
    if(packet.draft?.version!==w.draft.version){w.conflict=true;throw Error('Le scénario a changé. Relisez sa dernière version.');}
@@ -137,7 +167,7 @@
  async function close(v){
   if(!live(v))return;
   if(operation||planning()||!hasEdits(v.work)||v.work.stale){$('modal').close();return;}
-  return task(v,'save',async()=>{const anchor=await checkpoint(v);await save(v,anchor);assertLive(v);$('modal').close();});
+  return task(v,'save',async()=>{const anchor=await checkpoint(v);await save(v,anchor);await checkpoint(v);assertLive(v);$('modal').close();});
  }
  async function cancel(v){
   if(cancelling||!planning())return;cancelling=true;update(v);
@@ -154,9 +184,12 @@
   v.historyLabel=make('label','field');v.historyLabel.hidden=true;v.historyLabel.append(make('span','','Propositions'));v.historySelect=make('select');v.historySelect.setAttribute('aria-label','Propositions');v.historyLabel.append(v.historySelect);
   v.historySelect.onchange=()=>task(v,'load',async()=>{const id=v.historySelect.value,anchor=await checkpoint(v);if(v.work&&!v.work.stale)await save(v,anchor);await fetchDraft(v,anchor,id);});
   v.editor=make('fieldset','storyboard-editor');v.editor.setAttribute('aria-label','Scénario proposé');
+  v.skills=make('fieldset','storyboard-skills');v.skills.append(make('legend','','Compétences'));v.recommended=make('div','storyboard-recommended');v.tools=make('div','storyboard-tools');
+  v.bank=make('details');v.bank.append(make('summary','','Toutes les compétences'));v.skillSearch=make('input');v.skillSearch.type='search';v.skillSearch.setAttribute('aria-label','Rechercher une compétence');v.skillList=make('div','skill-list');v.bank.append(v.skillSearch,v.skillList);v.skills.append(v.recommended,v.tools,v.bank);
+  v.skillSearch.oninput=()=>paintBank(v);v.bank.addEventListener('toggle',()=>{if(v.bank.open)paintBank(v);});
   const feedbackLabel=make('label','field storyboard-feedback');feedbackLabel.append(make('span','','Modifications demandées · facultatif'));v.feedback=make('textarea');v.feedback.rows=2;v.feedback.maxLength=8000;v.feedback.setAttribute('aria-label','Modifications demandées');feedbackLabel.append(v.feedback);
   const foot=make('div','modal-footer storyboard-footer');v.cancel=action('Annuler la préparation','x',()=>cancel(v));v.regenerate=action('Régénérer','refresh-cw',()=>regenerate(v));v.create=action('Créer la vidéo','clapperboard',()=>create(v),'primary compact');v.close=action('Fermer','x',()=>close(v));foot.append(v.cancel,v.close,v.regenerate,v.create);
-  root.append(v.historyLabel,v.status,v.progress,v.error,v.stale,v.conflict,v.discardBox,v.editor,feedbackLabel,foot);update(v);return v;
+  root.append(v.historyLabel,v.status,v.progress,v.error,v.stale,v.conflict,v.discardBox,v.editor,v.skills,feedbackLabel,foot);routingChanged();update(v);return v;
  }
  async function open(prepare=false){
   if(closing)return;
@@ -178,7 +211,10 @@
    catch(e){if(e!==obsolete&&live(v)){v.errorMessage=textError(e);update(v);}}
   }
  }
- function projectChanged(){if(live(view)&&view.work){view.work.stale=true;update(view);}}
+ async function projectChanged(){
+  const targets=[...copies.values()].filter(w=>hasEdits(w)||live(view)&&view.work===w);
+  for(const w of targets)try{await checkCurrent(w);}catch(e){if(live(view)&&view.work===w){view.errorMessage=textError(e);update(view);}}
+ }
  async function init(){
   if(started)return;started=true;entry();$('storyboardBtn').onclick=()=>open();
   $('closeModal').addEventListener('click',e=>{if(live(view)){e.preventDefault();e.stopImmediatePropagation();void close(view);}},true);
@@ -192,12 +228,13 @@
   closePromise=(async()=>{
    try{
     if(waiting)await waiting;
-    const project=p,gen=generation;await flush();
+    const project=p,gen=generation;await refreshRouting(view);await flush();
     if(p!==project||generation!==gen||dirty||savePromise)throw Error('Le projet n’a pas été enregistré. Fermeture interrompue.');
     const anchor={project,generation:gen,revision:p.revision};
     for(const w of copies.values()){
      if(!hasEdits(w))continue;
-     if(w.stale||w.conflict||w.draft.baseRevision!==p.revision)throw Error('Des modifications de scénario sont périmées ou en conflit. Rouvrez Scénario pour les traiter ou les abandonner explicitement.');
+     await checkCurrent(w);assertProject(anchor);
+     if(w.stale||w.conflict)throw Error('Des modifications de scénario sont périmées ou en conflit. Rouvrez Scénario pour les traiter ou les abandonner explicitement.');
      validate({work:w});assertProject(anchor);const edits=w.edits;let draft;
      try{draft=await api.call('storyboard-save',{id:w.draft.id,version:w.draft.version,content:structuredClone(w.content),revision:p.revision});}catch(e){w.saveError=true;throw e;}
      w.draft=structuredClone(draft);w.saved=edits;w.saveError=false;if(w.edits===edits)w.content=structuredClone(draft.content);assertProject(anchor);
@@ -206,5 +243,5 @@
    }finally{closing=false;closePromise=null;update();}
   })();return closePromise;
  }
- window.StoryboardUI={init,prepare:()=>open(true),open:()=>open(false),onJob,projectChanged,proposed,entry,beforeClose};
+ window.StoryboardUI={init,prepare:()=>open(true),open:()=>open(false),onJob,projectChanged,proposed,entry,beforeClose,routingChanged,refreshRouting:()=>refreshRouting(view)};
 })();

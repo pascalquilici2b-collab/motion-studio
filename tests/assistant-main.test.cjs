@@ -23,8 +23,8 @@ function harness(){
  }},{filename:'storyboard.cjs',timeout:10000});
  const storyboards=new module.exports.Storyboards(root),project=core.initial();project.brief='Présenter notre atelier';project.revision=7;project.modules=['quality'];
  const hardware={scan:async()=>({profile:{}})},assistant={job:null,active:null,run(...args){calls.push(args);return this.job={state:'running'};},cancel(){this.job={state:'cancelled'};}};
- const globals={project,root,fs:disk,path,crypto,structuredClone,AbortController,assistant,assistantPreparation:null,hardware,storyboards,
-  store:{get(){throw Error('No media in fixture');}},validate:core.validate,validateMedia:core.validateMedia,Timing,atomic,send:event=>events.push(clone(event)),
+ const globals={project,root,fs:disk,path,crypto,structuredClone,AbortController,assistant,assistantPreparation:null,hardware,storyboards,intake:null,documents:{get:id=>({id}),list:()=>[],context:ids=>ids.map(id=>({id,name:'brief.txt',text:'Notre identité est orange.'}))},selectedRoute:()=>({required:['quality'],optional:[]}),
+  store:{get(){throw Error('No media in fixture');}},validate:core.validate,validateMedia:core.validateMedia,validateDocuments:core.validateDocuments,Timing,atomic,send:event=>events.push(clone(event)),
   catalog:()=>[{id:'quality',name:'Qualité'}],skillCatalog:{root:path.join(root,'skills'),file:s=>path.join(root,s.id,'SKILL.md')},resources:()=>root,
   plan:()=>({}),HardwareProfile:{context:()=>({})},studio:{assistantOptions:data=>({...data,onArtifact:async()=>{throw Error('Unexpected render');}})},
   require(name){assert.equal(name,'./storyboard.cjs');return module.exports;}
@@ -91,4 +91,10 @@ test('storyboard Store: an accepted minimum-duration scene remains approvable at
  const content=proposal();content.scenes.push({...content.scenes[0],title:'Transition',duration:0.1});
  const draft=h.storyboards.create(content,p,p);
  assert.doesNotThrow(()=>h.storyboards.approve({storyboardId:draft.id,storyboardVersion:1,revision:7},p));
+});
+
+test('main assistant forwards only the selected reference documents to the model',async()=>{
+ const h=harness(),p=h.project();p.documents=['a'.repeat(64)];h.save(p,p.revision);
+ await h.action('assistant-plan',{revision:h.project().revision,provider:'codex'});
+ assert.deepEqual(clone(h.calls[0][5].documentsContext),[{id:'a'.repeat(64),name:'brief.txt',text:'Notre identité est orange.'}]);
 });

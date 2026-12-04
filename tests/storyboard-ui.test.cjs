@@ -27,8 +27,8 @@ function harness(initial=null,overrides={}){
  for(const [id,tag] of [['modalTitle','h2'],['modalBody','div'],['modalActions','div'],['closeModal','button']]){const n=make(tag);n.id=id;get('modal').append(n);}
  get('provider').value='codex';get('creationMode').value='edit';get('effort').value='high';
  const calls=[],items=initial?[structuredClone(initial)]:[],outside=[];
- const context={window:null,document,$:get,el:make,structuredClone,modalEpoch:0,modalKind:'',generation:1,dirty:false,savePromise:null,
-  p:{revision:4,brief:'Une courte présentation.',fps:30,production:{seconds:5},media:[],scenes:[{title:'Montage intact'}]},jobs:{},mediaMap:new Map(),
+ const context={window:null,document,$:get,el:make,structuredClone,setTimeout:()=>1,clearTimeout(){},modalEpoch:0,modalKind:'',generation:1,dirty:false,savePromise:null,
+  p:{revision:4,brief:'Une courte présentation.',fps:30,production:{seconds:5},media:[],modules:[],moduleOverrides:{},scenes:[{title:'Montage intact'}]},jobs:{},mediaMap:new Map(),
   UI:{icon:()=>make('svg'),setIcon(){},hideTooltip(){},info:()=>make('button'),featureIcon:()=> 'film'},
   flush:async()=>{},fail:e=>outside.push(e),message:text=>outside.push(text),updateJobIndicator(){},
   button:(text,fn,cls)=>{const b=make('button',cls,text);b.onclick=fn;return b;},films(){},qualityView(){},addMedia(){},
@@ -148,4 +148,37 @@ test('beforeClose during pending preparation prevents a late assistant start',as
 
 test('duration validation uses ceil of the minimum frame count at 24 fps',async()=>{
  const d=draft();d.content.scenes=Array.from({length:4},()=>({...content().scenes[0],duration:.1}));const h=harness(d);h.context.p.fps=24;await h.init();await h.open();h.edit('Son','Silence conservé');await h.button('Créer la vidéo').onclick();assert.equal(h.calls.filter(c=>c.name==='assistant-run').length,1);assert.equal(h.error(),undefined);
+});
+
+
+test('semantic freshness keeps edits after a manual selection save, despite an older baseRevision',async()=>{
+ let h;h=harness(draft(),{'storyboard-get':()=>({draft:structuredClone(h.items[0]),history:[],stale:false})});
+ await h.init();await h.open();h.edit('Reformulation complète','Texte encore en cours.');
+ h.context.p.moduleOverrides.sound=false;h.context.p.revision=5;await h.context.StoryboardUI.projectChanged();
+ assert.equal(h.button('Créer la vidéo').disabled,false);assert.equal(h.field('Reformulation complète').value,'Texte encore en cours.');
+ await h.button('Créer la vidéo').onclick();assert.equal(h.items[0].content.reformulation,'Texte encore en cours.');
+ assert.equal(h.calls.find(x=>x.name==='assistant-run').args.revision,5);
+});
+
+test('creation awaits routing of the current edited scenario and flushes its selected modules',async()=>{
+ let h;h=harness(draft(),{'storyboard-get':()=>({draft:structuredClone(h.items[0]),history:[],stale:false})});await h.init();await h.open();
+ h.edit('Description du plan 1','Un personnage de papier tourne.');const gate=deferred(),queries=[];
+ h.context.calculate=async(mark,content,guard)=>{queries.push(structuredClone(content));await gate.promise;if(guard()){h.context.p.modules=['papercraft'];h.context.dirty=true;}};
+ h.context.flush=async()=>{if(h.context.dirty){h.context.p.revision++;h.context.dirty=false;}};
+ const creating=h.button('Créer la vidéo').onclick();await turn();assert.equal(h.calls.some(x=>x.name==='assistant-run'),false);
+ gate.resolve();await creating;assert.ok(queries.length>=2);assert.equal(queries[0].scenes[0].description,'Un personnage de papier tourne.');
+ assert.equal(h.calls.find(x=>x.name==='assistant-run').args.revision,h.context.p.revision);assert.deepEqual(h.context.p.modules,['papercraft']);
+});
+
+test('a late recommendation cannot apply after editing again or navigating away',async()=>{
+ const h=harness(draft());await h.init();await h.open();const gates=[],applied=[];
+ h.context.calculate=async(mark,content,guard)=>{const gate=deferred();gates.push(gate);await gate.promise;if(guard())applied.push(content.reformulation);};
+ const first=h.context.StoryboardUI.refreshRouting();h.edit('Reformulation complète','Nouvelle reformulation');gates[0].resolve();await first;assert.deepEqual(applied,[]);
+ const second=h.context.StoryboardUI.refreshRouting();h.context.modal('Configuration');gates[1].resolve();await second;assert.deepEqual(applied,[]);
+});
+
+test('beforeClose trusts semantic freshness for all edited copies after a module-only revision',async()=>{
+ let h;h=harness(draft(),{'storyboard-get':()=>({draft:structuredClone(h.items[0]),history:[],stale:false})});await h.init();await h.open();h.edit('Son','Voix relue.');
+ h.context.modal('Mises à jour');h.context.p.revision=8;await h.context.StoryboardUI.beforeClose();
+ assert.equal(h.items[0].content.audio,'Voix relue.');assert.equal(h.calls.find(x=>x.name==='storyboard-save').args.revision,8);
 });

@@ -59,3 +59,8 @@ summary>.icon{width:16px;height:16px;vertical-align:-3px;margin-right:8px}
 .creative-trigger>.icon{flex:none}.creative-current{min-width:0}
 .track-row>button>.icon{width:14px;height:14px;flex:none}
 @media(prefers-reduced-motion:reduce){.busy .icon{animation:none}}
+.document-list{display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:100px}.document-card{display:flex;align-items:center;gap:4px;padding:8px;border:1px solid var(--line);border-radius:8px;flex-shrink:0}.document-card .check-label{padding:4px}.document-name{min-width:0;white-space:normal;overflow-wrap:anywhere;justify-content:flex-start;text-align:left;flex:1;padding:4px}.document-preview{font:400 14px/1.6 var(--font);max-height:55vh;white-space:pre-wrap}.documents-empty{color:var(--secondary);margin:8px}.tabs{flex-wrap:wrap}.tabs button{flex:1 1 auto}.skill-optional{border-color:#786137}.optional-label{font-size:11px;font-weight:600;color:#e3ba71;background:#322b20;padding:1px 5px;border-radius:4px}.skill-option .check-label,.skill-choice .check-label{flex-wrap:wrap}.storyboard-skills{margin-top:16px;border:1px solid var(--line);border-radius:8px;padding:12px}.storyboard-skills legend{padding:0 6px;font-weight:600}.storyboard-recommended{display:flex;flex-wrap:wrap;gap:8px}.storyboard-skills .skill-list{margin-top:12px}.storyboard-skills input[type=search]{width:100%;margin-top:12px}
+
+.storyboard-tools{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:12px}.storyboard-tool{display:flex;align-items:center;gap:6px;color:var(--secondary);font-size:13px}
+
+.document-status{font-size:11px;color:var(--secondary)}

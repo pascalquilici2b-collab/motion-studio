@@ -1,6 +1,6 @@
 # Motion Studio
 
-Version 0.8 : une reformulation complète et un découpage en scènes précèdent la création vidéo. Modifiez le scénario ou régénérez-le avant de lancer le rendu. L’installation et les mises à jour affichent leur progression.
+Version 0.9 : importez des dossiers et ZIP mêlant médias et documents de référence. Les fichiers non exploitables sont ignorés. Le scénario reformulé et le PC guident la présélection des outils ; les compléments facultatifs apparaissent en ambre et les choix manuels restent prioritaires.
 
 Application Windows de montage et de motion design, commune à Claude Code et Codex.
 

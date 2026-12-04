@@ -27,3 +27,10 @@ Design cleanup guided by Unslop, Damir Sokolovsky, CC BY 4.0: https://github.com
 Les fichiers de test HEIC et les médias de vérification ne sont pas inclus dans l’installateur.
 
 Moteurs intégrés 0.4 : Three.js r187 (MIT, vendor/THREE-LICENSE.txt), lottie-web 5.13.0 (MIT, vendor/LOTTIE-LICENSE.md), GSAP 3.15.1 (Standard No Charge, notice officielle vendor/GSAP-LICENSE.html et https://gsap.com/community/standard-license/). Les notices de copyright des distributions originales sont conservées.
+
+## Lecture des références (0.9)
+
+- PDF.js / pdfjs-dist 6.5.438 — Mozilla et contributeurs — Apache-2.0 — https://github.com/mozilla/pdf.js
+- htmlparser2 12.0.0 — Felix Böhm et contributeurs — MIT — https://github.com/fb55/htmlparser2
+
+Les dépendances et leurs notices sont incluses dans les paquets npm distribués avec l’application.

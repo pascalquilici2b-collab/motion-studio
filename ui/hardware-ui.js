@@ -14,7 +14,7 @@ async function hardwareView(refresh=false){
  if(replacing){$('modalTitle').tabIndex=-1;$('modalTitle').focus();}
  const epoch=modalEpoch,loading=el('p','machine-loading','Détection…');loading.setAttribute('role','status');body.append(loading);
  let report;try{report=await api.call('hardware-status',{refresh});}catch(e){if(machineCurrent(epoch)){const error=el('p','',e.message||'Diagnostic indisponible');error.setAttribute('role','alert');body.replaceChildren(error,button('Réessayer',()=>hardwareView(true),'secondary','refresh-cw'));}return;}
- if(!machineCurrent(epoch))return;machineReport=report;body.replaceChildren();body.classList.add('machine-panel');
+ if(refresh){await calculate();await flush();}if(!machineCurrent(epoch))return;machineReport=report;body.replaceChildren();body.classList.add('machine-panel');
  body.append(machineRow('Système',(report.platform==='win32'?'Windows':report.platform)+' · '+report.arch,'monitor','Distribution Windows x64.'),machineRow('Processeur',report.cpu.name||'Inconnu','cpu',report.cpu.logicalCores+' processeurs logiques.'),
   machineRow('Mémoire',machineSize(report.memory.totalBytes),'memory-stick',machineSize(report.memory.freeBytes)+' disponibles lors du diagnostic.'),
   machineRow('Stockage libre',machineSize(report.storage.freeBytes),'hard-drive','Espace du disque contenant les projets du studio. Les autres disques peuvent avoir une capacité différente.'));
@@ -30,6 +30,7 @@ async function hardwareView(refresh=false){
   modeError.textContent='';modeError.hidden=true;select.disabled=true;
   try{
    machineReport=await api.call('hardware-settings',{comfyMode:select.value});
+   await calculate();await flush();
    if(machineCurrent(epoch)){
     const restore=canRestore(),next=modalEpoch+1;await hardwareView();
     if(restore&&machineCurrent(next)&&document.activeElement===document.body){const target=$('machineMode');if(target)target.focus();else{$('modalTitle').tabIndex=-1;$('modalTitle').focus();}}

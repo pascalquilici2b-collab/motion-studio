@@ -35,3 +35,11 @@ Les scénarios sont conservés à part dans `storyboards.json` du profil utilisa
 `content` contient `reformulation`, `direction`, `audio` et `scenes`. Chaque scène contient `title`, `description`, `motion`, `duration` en secondes, `screenText`, `audio`, `sourceIds`. Les textes sont des chaînes ; une chaîne vide indique aucun texte ou son. `sourceIds` ne peut référencer que des médias du projet. Une proposition contient 1 à 40 scènes, de 0,1 à 180 secondes chacune, avec un total de 0,5 à 180 secondes. Les durées sont alignées sur la cadence du projet.
 
 La validation ne déclenche aucun rendu. Depuis le panneau Scénario, Créer la vidéo relit la version enregistrée et utilise la somme des durées approuvées. Régénérer conserve les anciennes propositions et prend en compte les ajustements saisis. Une annulation ou une erreur conserve le montage et le dernier scénario. Les 20 dernières propositions sont conservées localement.
+
+## Références et choix d’outils (0.9)
+
+`documents` est une liste distincte de 0 à 1000 identifiants SHA-256 d’originaux de référence. Un ancien projet sans ce champ équivaut à une liste vide. Les documents ne sont ni des plans ni des médias de rendu ; leurs extraits bornés sont transmis aux assistants. `studio_documents`, `studio_document` et `studio_document_context` permettent de les lire. L’import unifié renvoie `completed` pour les médias et `documents` pour les références, ainsi que `skipped` pour les éléments ignorés.
+
+Un .motionpack contenant des références utilise un manifeste version 2 ; la lecture des manifestes version 1 reste prise en charge. Originaux et extraits sont contrôlés avant publication dans la bibliothèque locale.
+
+`studio_plan` retourne required, optional, reasons, source et toolSuggestions à partir du scénario courant, du brief et du diagnostic matériel. La méthode est un classement déterministe du catalogue, pas une mesure de confiance d’un modèle. Le matériel reste hors du projet partagé. Les exceptions moduleOverrides continuent à primer. Un changement de compétences ne périme plus un scénario ; toute modification de contenu, médias ou références garde la protection contre un scénario devenu obsolète. La révision actuelle reste obligatoire pour enregistrer ou créer.

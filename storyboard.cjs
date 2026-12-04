@@ -3,7 +3,26 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {atomic}=require('./core.cjs');
 const Timing=require('./timing.cjs');
 const clone=value=>structuredClone(value);
-function fingerprint(project){return crypto.createHash('sha256').update(JSON.stringify(project)).digest('hex')}
+const hash=project=>crypto.createHash('sha256').update(JSON.stringify(project)).digest('hex');
+const FINGERPRINT_VERSION=3;
+function canonical(value){
+ if(Array.isArray(value))return value.map(canonical);
+ if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])]));
+ return value;
+}
+// Selecting guides changes execution, not the approved story. Every creative
+// field and every referenced asset still participates in this fingerprint.
+function creativeProject(project){const {revision,modules,moduleOverrides,...creative}=project;if(!creative.documents?.length)delete creative.documents;return creative}
+function fingerprint(project){return hash(canonical(creativeProject(project)))}
+function matches(draft,project){
+ if(draft.fingerprintVersion===FINGERPRINT_VERSION)return draft.fingerprint===fingerprint(project);
+ // Old hashes cannot reveal their original key order. Only an exact match using
+ // that old algorithm proves the current project is safe to migrate.
+ if(draft.fingerprintVersion===2)return draft.fingerprint===hash(creativeProject(project));
+ if(draft.fingerprintVersion!==undefined&&draft.fingerprintVersion!==1)return false;
+ const legacy={...project};if(!legacy.documents?.length)delete legacy.documents;
+ return draft.baseRevision===project.revision&&(draft.fingerprint===hash(project)||draft.fingerprint===hash(legacy));
+}
 function text(value,name,max,required=false){
  if(typeof value!=='string'||value.length>max||(required&&!value.trim())||value.includes('\0'))throw Error('Scénario invalide : '+name);
  return value.trim();
@@ -37,11 +56,17 @@ class Storyboards{
  }
  persist(items){atomic(this.file,{version:1,items});this.items=items}
  find(id){const item=this.items.find(x=>x.id===id);if(!item)throw Error('Scénario introuvable.');return item}
- get(project,id){const draft=id?this.find(id):this.items[0];return {draft:draft?clone(draft):null,history:this.items.map(x=>({id:x.id,version:x.version,createdAt:x.createdAt,reformulation:x.content.reformulation})),stale:!!draft&&(draft.baseRevision!==project.revision||draft.fingerprint!==fingerprint(project))}}
- assertCurrent(draft,project,revision){if(revision!==project.revision||draft.baseRevision!==project.revision||draft.fingerprint!==fingerprint(project))throw Error('Le projet a changé. Régénérez le scénario avant de créer la vidéo.');}
+ migrateCurrent(draft,project){
+  if(draft.fingerprintVersion===FINGERPRINT_VERSION)return draft;
+  if(!matches(draft,project))throw Error('Le projet a changé. Régénérez le scénario avant de créer la vidéo.');
+  const next={...draft,fingerprintVersion:FINGERPRINT_VERSION,fingerprint:fingerprint(project)};
+  this.persist(this.items.map(x=>x.id===draft.id?next:x));return next;
+ }
+ get(project,id){let draft=id?this.find(id):this.items[0];const current=!!draft&&matches(draft,project);if(current)draft=this.migrateCurrent(draft,project);return {draft:draft?clone(draft):null,history:this.items.map(x=>({id:x.id,version:x.version,createdAt:x.createdAt,reformulation:x.content.reformulation})),stale:!!draft&&!current}}
+ assertCurrent(draft,project,revision){if(revision!==project.revision||!matches(draft,project))throw Error('Le projet a changé. Régénérez le scénario avant de créer la vidéo.');}
  create(content,snapshot,current,settings={},signal){
   if(signal?.aborted)throw Error('Préparation annulée');
-  const draft={id:crypto.randomUUID(),version:1,baseRevision:snapshot.revision,fingerprint:fingerprint(snapshot),createdAt:new Date().toISOString(),content:validate(content,snapshot),options:options(settings)};
+  const draft={id:crypto.randomUUID(),version:1,baseRevision:snapshot.revision,fingerprintVersion:FINGERPRINT_VERSION,fingerprint:fingerprint(snapshot),createdAt:new Date().toISOString(),content:validate(content,snapshot),options:options(settings)};
   this.assertCurrent(draft,current,snapshot.revision);
   if(signal?.aborted)throw Error('Préparation annulée');
   this.persist([draft,...this.items].slice(0,20));return clone(draft);
@@ -49,7 +74,7 @@ class Storyboards{
  save({id,version,content,revision},project){
   const previous=this.find(id);this.assertCurrent(previous,project,revision);
   if(previous.version!==version)throw Error('Ce scénario a été modifié ailleurs. Rouvrez-le avant de le modifier.');
-  const next={...previous,version:previous.version+1,content:validate(content,project),updatedAt:new Date().toISOString()};
+  const next={...previous,fingerprintVersion:FINGERPRINT_VERSION,fingerprint:fingerprint(project),baseRevision:project.revision,version:previous.version+1,content:validate(content,project),updatedAt:new Date().toISOString()};
   this.persist(this.items.map(x=>x.id===id?next:x));return clone(next);
  }
  approve({storyboardId,storyboardVersion,revision},project){
@@ -57,6 +82,7 @@ class Storyboards{
   if(draft.version!==storyboardVersion)throw Error('Ce scénario a changé. Relisez sa dernière version.');
   const content=validate(draft.content,project),settings=options(draft.options);
   settings.settings.seconds=content.scenes.reduce((frames,s)=>frames+Math.round(s.duration*project.fps),0)/project.fps;
+  this.migrateCurrent(draft,project);
   return {...settings,revision,approvedStoryboard:clone(content)};
  }
  context(id,feedback=''){
