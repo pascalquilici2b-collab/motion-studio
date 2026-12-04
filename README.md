@@ -1,6 +1,6 @@
 # Motion Studio
 
-Version 0.7 : les nouvelles versions sont proposées dans l’application. Télécharger, puis enregistrer et redémarrer à votre convenance. La première installation de la version 0.7 active ce mécanisme pour les collègues.
+Version 0.8 : une reformulation complète et un découpage en scènes précèdent la création vidéo. Modifiez le scénario ou régénérez-le avant de lancer le rendu. L’installation et les mises à jour affichent leur progression.
 
 Application Windows de montage et de motion design, commune à Claude Code et Codex.
 
@@ -32,7 +32,7 @@ Le dépôt contient les sources de l’application, les bibliothèques et compé
 ## Mises à jour
 Après une modification validée, lancer **PUBLIER.cmd** ou le script décrit dans [PUBLISHING.md](PUBLISHING.md). Il crée le commit et pousse les sources. GitHub teste, construit puis publie automatiquement une nouvelle version quand le numéro change. Une version publiée n’est jamais remplacée silencieusement.
 
-Les collègues conservent le même lien de téléchargement. Ils installent la nouvelle version avec le nouvel exécutable ; cette version ne dispose pas d’une mise à jour silencieuse du logiciel lui-même.
+Les collègues conservent le même lien de téléchargement. Depuis la version 0.7, l’application propose les nouvelles versions : téléchargement, enregistrement du projet puis installation après leur validation.
 
 ## Licences
 Voir [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) et les licences des composants. L’accès public au dépôt ne remplace pas les licences de distribution ou d’utilisation des outils.

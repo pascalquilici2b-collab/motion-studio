@@ -27,7 +27,7 @@ function harness(settings={}){
  const npmRoot=path.join(path.dirname(shim),'node_modules','@openai','codex');
  const vendorRoot=settings.vendor==='legacy'?npmRoot:settings.vendor==='sibling'?path.join(npmRoot,'..','codex-win32-'+arch):path.join(npmRoot,'node_modules','@openai','codex-win32-'+arch);
  const native=path.join(vendorRoot,'vendor',triple+'-pc-windows-msvc',settings.vendor==='legacy'?'codex':'bin','codex.exe');
- const files=new Map(),fds=new Map(),dirs=[],removed=[],calls=[],discoveries=[],children=[],events=[],saves=[],artifacts=[],signals=[],trace=[];
+ const files=new Map(),fds=new Map(),dirs=[],removed=[],calls=[],discoveries=[],children=[],events=[],saves=[],artifacts=[],storyboards=[],signals=[],trace=[];
  const timers=new Map();let sequence=0,now=0,fdSequence=0;
  const fakeFs={
   existsSync(file){return !settings.absent&&(settings.discovery?[shim,exe,...(settings.missingNative?[]:[native])].includes(file):[local('claude'),local('codex')].includes(file))},
@@ -61,10 +61,12 @@ function harness(settings={}){
  const save=(value,expected)=>{trace.push('save');saves.push({value:clone(value),expected});if(expected!==live.revision)throw Error('Le projet a changé ailleurs');live={...clone(value),revision:expected+1};return clone(live)};
  const job=new api.AssistantJob(path.resolve('C:/v4/app'),event=>{events.push(clone(event));settings.notify?.(event,job)});
  const onArtifact=async(value,snapshot,signal)=>{trace.push('artifact');signals.push(signal);artifacts.push({value:clone(value),snapshot:clone(snapshot)});return settings.callback?.(value,snapshot,signal)};
- return {api,job,project,store,skills,roots,env,dirs,removed,files,fds,calls,discoveries,children,events,saves,artifacts,signals,trace,timers,local,shim,exe,native,onArtifact,
+ const onStoryboard=async(value,snapshot,signal)=>{trace.push('storyboard');signals.push(signal);storyboards.push({value:clone(value),snapshot:clone(snapshot)});return settings.storyboardCallback?.(value,snapshot,signal)};
+ return {api,job,project,store,skills,roots,env,dirs,removed,files,fds,calls,discoveries,children,events,saves,artifacts,storyboards,signals,trace,timers,local,shim,exe,native,onArtifact,onStoryboard,
   get live(){return clone(live)},edit(){live={...live,name:'UI edit',revision:live.revision+1}},
   run(options={}){return job.run(project,store,skills,save,roots,options)},
   runHTML(provider='claude',options={}){return this.run({provider,mode:'html',contract:'durationFrames=120; fps=30; import THREE from vendor/three.mjs',onArtifact,...options})},
+  runStoryboard(provider='claude',options={}){return this.run({provider,effort:'medium',mode:'storyboard',onStoryboard,...options})},
   file(text){const args=calls.at(-1).args;files.set(args[args.indexOf('--output-last-message')+1],Buffer.from(text))},
   finish(data={project:clone(project),note:'prêt'},options={}){
    const child=children.at(-1),provider=job.job.provider;
@@ -244,3 +246,152 @@ test('v4 notifications cannot orphan the process; immediate cancellation prevent
 for(const provider of ['claude','codex'])test('hardware profile reaches '+provider+' in both creation modes',()=>{
  for(const mode of ['edit','html']){const h=harness();const hardwareContext={profile:{comfyBackend:'rocm',lowVram:true},rules:['No model supplied']};if(mode==='html')h.runHTML(provider,{hardwareContext});else h.run({provider,hardwareContext});assert.ok(h.children[0].prompt.includes('rocm'));assert.ok(h.children[0].prompt.includes('No model supplied'));h.finish(mode==='html'?html:undefined);}
 });
+
+const storyboardPlan={reformulation:'Présenter le café et son atelier.',direction:'Éditorial, fond sombre, gestes lisibles.',audio:'Son du clip et silence final.',scenes:[
+ {title:'Le geste',description:'Un artisan présente sa tasse.',motion:'Approche lente.',duration:2.5,screenText:'Un café, un geste',audio:'Conserver le son du clip.',sourceIds:[VIDEO]},
+ {title:'La signature',description:'Le nom apparaît sur un fond uni.',motion:'Apparition progressive.',duration:1.5,screenText:'À bientôt 🎬',audio:'Silence.',sourceIds:[]}
+]};
+function promptParts(h){
+ const {args}=h.calls.at(-1),text=h.children.at(-1).prompt;
+ return h.job.job.provider==='claude'?{system:args[args.indexOf('--system-prompt')+1],context:JSON.parse(text)}:{system:text.slice(0,text.indexOf('\n\n')),context:JSON.parse(text.slice(text.indexOf('\n\n')+2))};
+}
+function noStoryboardMutation(h){assert.equal(h.saves.length,0);assert.equal(h.artifacts.length,0);assert.equal(h.live.revision,7);assert.equal(h.job.job.revision,7);}
+
+for(const options of [{mode:'storyboard'},{mode:'storyboard',onStoryboard:42},{planContext:[]},{planContext:'feedback'},{approvedStoryboard:[]},{approvedStoryboard:false}])test('storyboard: invalid options fail before executable discovery '+JSON.stringify(options),()=>{
+ const h=harness();assert.throws(()=>h.run(options));assert.equal(h.calls.length,0);assert.equal(h.discoveries.length,0);assert.equal(h.job.job,null);
+});
+
+for(const provider of ['claude','codex']){
+ test(`storyboard ${provider}: full proposal, frozen context and async receipt never save or render`,async()=>{
+  const pending=deferred(),h=harness({storyboardCallback:()=>pending.promise}),before=clone(h.project);
+  h.project.creativeDirection={styleId:'paper',notes:'Garder les textures simples.'};before.creativeDirection=clone(h.project.creativeDirection);
+  const planContext={previous:clone(storyboardPlan),feedback:'Raccourcir la signature.',settings:{seconds:4,bpm:100},creationMode:'html'};
+  const hardwareContext={profile:{comfyBackend:'cpu'}};
+  const job=h.runStoryboard(provider,{planContext,hardwareContext,onArtifact(){throw Error('Storyboard must not render');}});
+  assert.equal(job.mode,'storyboard');assert.equal(job.effort,'medium');assert.match(job.name,/storyboard/);
+  const {system,context}=promptParts(h);
+  assert.deepEqual(context.planContext,planContext);assert.deepEqual(context.project,before);assert.equal(context.media[0].id,VIDEO);
+  assert.deepEqual(context.hardware,hardwareContext);assert.ok(context.media[0].thumbnail.endsWith('thumb.png'));
+  assert.deepEqual(context.skills,h.skills);assert.ok(system.includes('en français'));assert.ok(system.includes('Ne lance aucun rendu'));
+  planContext.previous.scenes[0].duration=99;planContext.feedback='later';h.project.revision=999;h.project.brief='changed';
+  h.finish(storyboardPlan);assert.equal(job.state,'running');assert.deepEqual(h.trace,['storyboard']);
+  assert.deepEqual(h.storyboards,[{value:storyboardPlan,snapshot:before}]);assert.equal(h.signals[0].aborted,false);
+  assert.throws(()=>h.runStoryboard(provider),/cours/);assert.equal(h.removed.length,0);
+  h.children[0].emit('close',0);h.children[0].emit('error',Error('late'));assert.equal(h.storyboards.length,1);
+  pending.resolve({storyboardId:'plan-123',storyboardVersion:2,revision:99,productionId:'ignored'});await tick();
+  assert.equal(job.state,'done');assert.equal(job.progress,100);assert.equal(job.storyboardId,'plan-123');assert.equal(job.storyboardVersion,2);
+  assert.equal(job.productionId,undefined);assert.equal(h.signals[0].aborted,false);assert.equal(h.timers.size,0);assert.equal(h.job.active,null);
+  noStoryboardMutation(h);assert.deepEqual(h.events.map(e=>e.job.state),['running','done']);
+  if(provider==='claude'){
+   const args=h.calls[0].args,schema=JSON.parse(args[args.indexOf('--json-schema')+1]);
+   assert.equal(args[args.indexOf('--model')+1],'claude-opus-5-5');assert.equal(args[args.indexOf('--effort')+1],'medium');
+   assert.deepEqual(schema.required,['reformulation','direction','audio','scenes']);assert.equal(schema.additionalProperties,false);
+   assert.deepEqual(Object.keys(schema.properties),schema.required);
+   for(const name of ['reformulation','direction','audio'])assert.equal(schema.properties[name].type,'string');
+   const scenes=schema.properties.scenes;assert.equal(scenes.minItems,1);assert.equal(scenes.maxItems,40);
+   assert.deepEqual(scenes.items.required,['title','description','motion','duration','screenText','audio','sourceIds']);
+   assert.deepEqual(Object.keys(scenes.items.properties),scenes.items.required);assert.equal(scenes.items.additionalProperties,false);
+   for(const name of ['title','description','motion','screenText','audio'])assert.equal(scenes.items.properties[name].type,'string');
+   assert.deepEqual(scenes.items.properties.duration,{type:'number',minimum:0.1,maximum:180});
+   assert.equal(scenes.items.properties.sourceIds.type,'array');assert.equal(scenes.items.properties.sourceIds.items.type,'string');
+   assert.ok(new RegExp(scenes.items.properties.sourceIds.items.pattern).test(VIDEO));
+  }else{
+   assert.equal(h.calls[0].args.includes('--model'),false);assert.equal(h.calls[0].args.includes('--output-schema'),false);
+   assert.equal(h.calls[0].args[h.calls[0].args.indexOf('-c')+1],'model_reasoning_effort="medium"');assert.deepEqual(h.removed,[h.calls[0].opts.cwd]);
+  }
+ });
+
+ test(`storyboard ${provider}: no save callback is required and callback mutation cannot change the montage`,async()=>{
+  const h=harness(),before=clone(h.project);
+  h.job.run(h.project,h.store,h.skills,null,h.roots,{provider,mode:'storyboard',onStoryboard:async(data,snapshot)=>{data.scenes=[];snapshot.revision=88;snapshot.scenes=[];return {};}});
+  h.finish(storyboardPlan);await tick();assert.equal(h.job.job.state,'done');assert.deepEqual(h.live,before);noStoryboardMutation(h);
+ });
+
+ for(const durations of [[0.5],[180],Array(5).fill(0.1),Array(40).fill(4.5)])test(`storyboard ${provider}: duration boundaries ${durations.length} scenes / ${durations.reduce((a,b)=>a+b,0)}s`,async()=>{
+  const h=harness();h.runStoryboard(provider);h.finish({...storyboardPlan,scenes:durations.map(duration=>({...storyboardPlan.scenes[0],duration}))});await tick();
+  assert.equal(h.job.job.state,'done');assert.equal(h.storyboards[0].value.scenes.length,durations.length);noStoryboardMutation(h);
+ });
+
+ for(const [name,mutate] of [
+  ['missing global audio',p=>delete p.audio],['wrong direction type',p=>p.direction={}],['extra project',p=>p.project={}],
+  ['no scenes',p=>p.scenes=[]],['41 scenes',p=>p.scenes=Array(41).fill(p.scenes[0])],['null scene',p=>p.scenes=[null]],
+  ['missing scene motion',p=>delete p.scenes[0].motion],['extra HTML',p=>p.scenes[0].html='<html>'],
+  ['numeric title',p=>p.scenes[0].title=3],['object screen text',p=>p.scenes[0].screenText={}],
+  ['duration string',p=>p.scenes[0].duration='2'],['sub-minimum duration',p=>p.scenes[0].duration=0.099],
+  ['over-maximum duration',p=>p.scenes[0].duration=180.001],['nonfinite duration',p=>p.scenes[0].duration=Infinity],
+  ['short total',p=>p.scenes=[{...p.scenes[0],duration:0.4}]],['long total',p=>p.scenes.forEach(s=>s.duration=91)],
+  ['missing sources',p=>delete p.scenes[0].sourceIds],['source object',p=>p.scenes[0].sourceIds={}],['source path',p=>p.scenes[0].sourceIds=['C:/private/clip.mp4']]
+ ])test(`storyboard ${provider}: rejects ${name} without callback or mutation`,()=>{
+  const h=harness();h.runStoryboard(provider);const data=clone(storyboardPlan);mutate(data);h.finish(data);
+  assert.equal(h.job.job.state,'error');assert.equal(h.storyboards.length,0);assert.equal(h.job.active,null);noStoryboardMutation(h);
+ });
+
+ for(const receipt of [null,undefined,{}, {storyboardId:'s'}, {storyboardVersion:0}])test(`storyboard ${provider}: optional receipt ${JSON.stringify(receipt)}`,async()=>{
+  const h=harness({storyboardCallback:()=>receipt});h.runStoryboard(provider);h.finish(storyboardPlan);await tick();
+  assert.equal(h.job.job.state,'done');assert.equal(h.job.job.storyboardId,receipt?.storyboardId);assert.equal(h.job.job.storyboardVersion,receipt?.storyboardVersion);noStoryboardMutation(h);
+ });
+ for(const receipt of [false,[],{storyboardId:42},{storyboardVersion:-1},{storyboardVersion:1.5},{storyboardVersion:Number.MAX_SAFE_INTEGER+1},{storyboardVersion:Infinity}])test(`storyboard ${provider}: rejects invalid receipt ${JSON.stringify(receipt)}`,async()=>{
+  const h=harness({storyboardCallback:()=>receipt});h.runStoryboard(provider);h.finish(storyboardPlan);await tick();
+  assert.equal(h.job.job.state,'error');assert.equal(h.signals[0].aborted,true);assert.equal(h.job.job.storyboardId,undefined);assert.equal(h.job.job.storyboardVersion,undefined);noStoryboardMutation(h);
+ });
+
+ for(const action of ['cancel','timeout'])for(const settle of ['resolve','reject'])test(`storyboard ${provider}: ${action} while callback pending ignores late ${settle} and keeps lock`,async()=>{
+  const pending=deferred(),h=harness({storyboardCallback:()=>pending.promise});h.runStoryboard(provider);h.finish(storyboardPlan);
+  action==='cancel'?h.job.cancel():h.advance(600000);
+  const state=action==='cancel'?'cancelled':'error';assert.equal(h.job.job.state,state);assert.equal(h.signals[0].aborted,true);
+  assert.throws(()=>h.run({provider}),/arrêt/);assert.throws(()=>h.runHTML(provider),/arrêt/);assert.equal(h.removed.length,0);assert.notEqual(h.job.active,null);
+  const old=h.children[0];old.emit('close',0);old.emit('error',Error('late child error'));assert.equal(h.job.job.state,state);
+  settle==='resolve'?pending.resolve({storyboardId:'late',storyboardVersion:99}):pending.reject(Error('late failure'));await tick();
+  assert.equal(h.job.job.state,state);assert.equal(h.job.job.storyboardId,undefined);assert.equal(h.job.job.storyboardVersion,undefined);assert.equal(h.job.active,null);noStoryboardMutation(h);
+  h.runStoryboard(provider,{onStoryboard:async()=>({storyboardId:'new',storyboardVersion:1})});old.emit('close',0);old.emit('error',Error('old'));
+  h.finish(storyboardPlan);await tick();assert.equal(h.job.job.state,'done');assert.equal(h.job.job.storyboardId,'new');
+ });
+
+ test(`storyboard ${provider}: cancellation before CLI close kills process and discards late valid proposal`,async()=>{
+  const h=harness({killThrows:true});h.runStoryboard(provider);h.job.cancel();h.advance(1000);
+  assert.deepEqual(h.children[0].kills,['SIGTERM','SIGKILL']);assert.throws(()=>h.runStoryboard(provider),/arrêt/);
+  h.finish(storyboardPlan);await tick();assert.equal(h.job.job.state,'cancelled');assert.equal(h.storyboards.length,0);assert.equal(h.job.active,null);noStoryboardMutation(h);
+ });
+ test(`storyboard ${provider}: cancellation from initial notification prevents CLI launch`,()=>{
+  const h=harness({notify:(event,job)=>{if(event.job.state==='running')job.cancel();}});h.runStoryboard(provider);
+  assert.equal(h.job.job.state,'cancelled');assert.equal(h.calls.length,0);assert.equal(h.storyboards.length,0);assert.equal(h.job.active,null);noStoryboardMutation(h);
+ });
+ test(`storyboard ${provider}: callback rejection and synchronous throw keep their actual errors`,async()=>{
+  for(const onStoryboard of [async()=>{throw Error('quota disque plein');},()=>{throw Error('conflit de version du storyboard');}]){
+   const h=harness();let signal;h.runStoryboard(provider,{onStoryboard:(value,snapshot,s)=>{signal=s;return onStoryboard(value,snapshot,s);}});h.finish(storyboardPlan);await tick();
+   assert.equal(h.job.job.state,'error');assert.match(h.job.job.error,/quota disque plein|conflit de version/);assert.equal(signal.aborted,true);assert.equal(h.calls.length,1);noStoryboardMutation(h);
+  }
+ });
+ test(`storyboard ${provider}: Store can reject stale revision or missing media without replacing current project`,async()=>{
+  for(const conflict of ['revision','media']){
+   const pending=deferred();let h;h=harness({storyboardCallback:async(data,snapshot)=>{
+    await pending.promise;
+    if(snapshot.revision!==h.live.revision)throw Error('Le projet a changé');
+    if(data.scenes.some(s=>s.sourceIds.some(id=>!snapshot.media.includes(id))))throw Error('Média du plan absent');
+    return {storyboardId:'should-not-commit'};
+   }});
+   h.runStoryboard(provider);const data=clone(storyboardPlan);if(conflict==='media')data.scenes[0].sourceIds=[OTHER];
+   h.finish(data);if(conflict==='revision')h.edit();const current=h.live;pending.resolve();await tick();await tick();
+   assert.equal(h.job.job.state,'error');assert.match(h.job.job.error,/projet a changé|Média du plan absent/);
+   assert.deepEqual(h.live,current);assert.equal(h.job.job.storyboardId,undefined);assert.equal(h.saves.length,0);assert.equal(h.artifacts.length,0);
+  }
+ });
+
+ test(`storyboard ${provider}: malformed JSON or provider quota never invokes Store or falls back`,()=>{
+  for(const fault of ['malformed','quota','failed-exit']){
+   const h=harness();h.runStoryboard(provider);
+   const options=fault==='failed-exit'?{code:1,stderr:'connection lost'}:provider==='claude'?{out:fault==='malformed'?'{"structured_output":':JSON.stringify({is_error:true,result:'429 usage_limit exceeded'})}:fault==='malformed'?{fileText:'{"scenes":'}:{out:'{"type":"turn.failed","error":{"message":"429 usage_limit exceeded"}}\n'};
+   h.finish(storyboardPlan,options);assert.equal(h.job.job.state,'error');assert.equal(h.storyboards.length,0);assert.equal(h.calls.length,1);assert.equal(h.job.active,null);noStoryboardMutation(h);
+  }
+ });
+ for(const mode of ['edit','html'])test(`approved storyboard ${provider}/${mode}: exact validated content and imperative direction reach the CLI`,async()=>{
+  const approved=clone(storyboardPlan),h=harness(),before=clone(approved);
+  mode==='html'?h.runHTML(provider,{approvedStoryboard:approved}):h.run({provider,approvedStoryboard:approved});
+  const {system,context}=promptParts(h);assert.deepEqual(context.approvedStoryboard,before);
+  assert.ok(system.includes('Suis impérativement et exactement ses scènes'));assert.ok(system.includes('leurs durées'));assert.ok(system.includes('leurs textes à l’écran'));assert.ok(system.includes('Avant tout rendu'));
+  if(mode==='html')assert.ok(context.contract.includes('durationFrames=120'));
+  approved.scenes[0].duration=99;approved.scenes[1].screenText='later';
+  assert.deepEqual(promptParts(h).context.approvedStoryboard,before);
+  h.finish(mode==='html'?html:undefined);await tick();assert.equal(h.job.job.state,'done');
+ });
+}

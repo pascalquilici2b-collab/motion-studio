@@ -27,3 +27,11 @@ Pour ajouter un moteur visuel : créer un module de composition avec une fonctio
 ## Production 0.4
 production : seconds 0.5–180, bpm 20–400, loop booléen, damping 0.05–3, omega 1–100 rad/s, soundOffsetFrames entier −30–30 (0 par défaut), heroMinWidth 0–1920 pixels à 1080p. timing.json est dérivé du projet ; les événements sont exprimés en images.
 productionDocument transporte le HTML, les réglages et la partition du dernier film ajouté ; il n’est pas exécuté lors de l’ouverture du projet. productionSource identifie une source locale et peut être absent sur un autre ordinateur. Le rendu HTML utilise ses propres dimensions, ressources locales et renderAt(t) déterministe. Une nouvelle source crée une version distincte.
+
+## Scénarios avant création (0.8)
+
+Les scénarios sont conservés à part dans `storyboards.json` du profil utilisateur. Ils ne remplacent ni `project.brief`, ni les plans, ni les médias. `studio_propose_storyboard` attend la révision actuelle, `content` et `options` (provider, mode, effort, settings). `studio_storyboard` relit la dernière proposition ; `studio_edit_storyboard` attend id, version, revision et content. Une proposition doit correspondre au projet courant et à sa révision avant création.
+
+`content` contient `reformulation`, `direction`, `audio` et `scenes`. Chaque scène contient `title`, `description`, `motion`, `duration` en secondes, `screenText`, `audio`, `sourceIds`. Les textes sont des chaînes ; une chaîne vide indique aucun texte ou son. `sourceIds` ne peut référencer que des médias du projet. Une proposition contient 1 à 40 scènes, de 0,1 à 180 secondes chacune, avec un total de 0,5 à 180 secondes. Les durées sont alignées sur la cadence du projet.
+
+La validation ne déclenche aucun rendu. Depuis le panneau Scénario, Créer la vidéo relit la version enregistrée et utilise la somme des durées approuvées. Régénérer conserve les anciennes propositions et prend en compte les ajustements saisis. Une annulation ou une erreur conserve le montage et le dernier scénario. Les 20 dernières propositions sont conservées localement.

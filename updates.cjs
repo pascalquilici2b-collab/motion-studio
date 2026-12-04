@@ -66,7 +66,7 @@ class Updates {
   if(this.pending||this.value.state!=='ready')throw Error('Téléchargez la mise à jour avant de l’installer.');
   if(this.busy())throw Error('Attendez la fin des opérations avant de mettre à jour.');
   this.isInstalling=true;this.set({state:'installing',error:null});
-  try{this.beforeInstall();this.engine.quitAndInstall(true,true);}
+  try{this.beforeInstall();this.engine.quitAndInstall(false,true);}
   catch(error){this.isInstalling=false;this.installFailed();this.set({state:'error',error:friendly(error)});throw Error(this.value.error);}
   return this.status();
  }

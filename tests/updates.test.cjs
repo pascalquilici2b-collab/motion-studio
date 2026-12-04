@@ -34,7 +34,7 @@ test('checksum errors cannot install and a retry is explicit',async()=>{
 });
 test('installation requires a verified download, idle work, and one explicit request',async()=>{
  let busy=true,approved=0;const h=setup({busy:()=>busy,beforeInstall:()=>{approved++}});assert.throws(()=>h.controller.install(),/Téléchargez/);await h.controller.check();await h.controller.download();assert.throws(()=>h.controller.install(),/opérations/);assert.equal(approved,0);assert.equal(h.controller.status().state,'ready');busy=false;
- const r=h.controller.install();assert.equal(r.state,'installing');assert.equal(h.controller.isInstalling,true);assert.equal(approved,1);assert.deepEqual(h.installs,[[true,true]]);assert.throws(()=>h.controller.install(),/déjà/);await assert.rejects(h.controller.check(),/Installation/);
+ const r=h.controller.install();assert.equal(r.state,'installing');assert.equal(h.controller.isInstalling,true);assert.equal(approved,1);assert.deepEqual(h.installs,[[false,true]]);assert.throws(()=>h.controller.install(),/déjà/);await assert.rejects(h.controller.check(),/Installation/);
 });
 test('synchronous and signalled installation errors release the app closing reservation',async()=>{
  let resets=0;const h=setup({installFailed:()=>resets++});await h.controller.check();await h.controller.download();h.engine.quitAndInstall=()=>{throw Error('failed')};assert.throws(()=>h.controller.install());assert.equal(h.controller.isInstalling,false);assert.equal(resets,1);

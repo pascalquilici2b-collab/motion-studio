@@ -2,6 +2,9 @@
 const fs=require('node:fs'),path=require('node:path'),readline=require('node:readline');
 const home=process.env.MOTION_TEST_HOME||path.join(process.env.APPDATA||path.join(require('node:os').homedir(),'.config'),'Motion Studio');
 const definitions=[
+ ['studio_storyboard','Lire le dernier scénario et ses propositions précédentes sans modifier le projet.','storyboard-get',{}],
+ ['studio_propose_storyboard','Présenter la reformulation complète et les scènes dans le studio avant création. Contenu : reformulation, direction, audio, scenes [{title,description,motion,duration,screenText,audio,sourceIds}]. Ne lance aucun rendu.','storyboard-propose',{revision:{type:'integer'},content:{type:'object'},options:{type:'object'}}],
+ ['studio_edit_storyboard','Modifier un scénario avec sa version et la révision du projet. Ne lance aucun rendu.','storyboard-save',{id:{type:'string'},version:{type:'integer'},revision:{type:'integer'},content:{type:'object'}}],
  ['studio_machine','Détecter le matériel, les moteurs disponibles et les limites de ce PC, sans installer ni changer de projet.','hardware-status',{}],
  ['studio_execution_profile','Lire le profil matériel et le moteur conseillé pour la demande actuelle.','hardware-context',{}],
  ['studio_creative_catalog','Lister les directions visuelles intégrées et les références externes.','creative-catalog',{}],

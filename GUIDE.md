@@ -73,3 +73,11 @@ L’installateur interactif propose « Installer les outils de l’atelier » : 
 
 ## Agrandir un clip
 Le bouton de traitement d’une vidéo propose Agrandir ×2. Il crée un nouveau média, conserve le son et l’original, et suit la cadence du projet. La source de lecture doit mesurer au plus 1 920 pixels sur son grand côté ; la sortie atteint au plus 3 840 pixels. Le calcul image par image peut être long et peut produire du scintillement. La progression et l’annulation restent accessibles. Les limites détaillées figurent dans VIDEO-PROCESS.md.
+
+## Préparer une vidéo
+
+Décrivez la vidéo, choisissez Claude ou Codex puis cliquez sur Préparer. Le panneau Scénario présente la reformulation complète, la direction visuelle, le son et chaque scène avec sa durée, son mouvement et ses textes. Vous pouvez les modifier avant de créer.
+
+Régénérer produit une nouvelle proposition ; un champ permet de préciser les ajustements souhaités. Les propositions précédentes sont conservées localement. Un échec ou une annulation garde le dernier scénario et la vidéo actuelle. Créer la vidéo lance seulement le scénario affiché et enregistré. Si le projet change entre-temps, régénérez son scénario.
+
+Les scénarios restent dans le profil Windows, séparés du montage et des médias originaux. Les assistants connectés peuvent aussi présenter leur scénario dans ce même panneau.

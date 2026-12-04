@@ -135,3 +135,15 @@ test('unsupported state cannot check, download or install; integration assets pr
  assert.match(html,/href="updates.css"/);assert.ok(html.indexOf('src="updates-ui.js"')<html.indexOf('src="app.js"'));assert.match(hardware,/button\('Mises à jour',updatesView/);
  assert.deepEqual(h.calls.map(c=>c.name),['update-status']);
 });
+
+test('update install waits for pending storyboard copies to be persisted',async()=>{
+ const saved=deferred(),order=[],h=harness(value('ready'),{'update-install':async()=>{order.push('install');return value('installing');}});await h.setup();h.open();
+ h.context.StoryboardUI={beforeClose:async()=>{order.push('storyboard');await saved.promise;order.push('saved');}};
+ const pending=h.button('Enregistrer et redémarrer').onclick();await turn();assert.deepEqual(order,['storyboard']);assert.equal(h.calls.some(c=>c.name==='update-install'),false);assert.equal(h.document.querySelector('main').inert,true);
+ saved.resolve();await pending;assert.deepEqual(order,['storyboard','saved','install']);h.emit(value('error',{error:'Fin du test'}));
+});
+
+test('unresolved storyboard edits block update installation and restore editing',async()=>{
+ const h=harness(value('ready'));await h.setup();h.open();h.context.StoryboardUI={beforeClose:async()=>{throw Error('Modifications de scénario périmées');}};
+ await h.button('Enregistrer et redémarrer').onclick();assert.equal(h.calls.some(c=>c.name==='update-install'),false);assert.equal(h.document.querySelector('main').inert,false);assert.equal(h.get('modal').open,true);assert.deepEqual(h.errorsInPanel(),['Modifications de scénario périmées']);
+});

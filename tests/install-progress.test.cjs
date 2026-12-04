@@ -1,0 +1,8 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {progress,reader}=require('../install-progress.cjs');
+const line=patch=>'MOTION_INSTALL_PROGRESS '+JSON.stringify({schemaVersion:1,stage:'download',state:'running',label:'Téléchargement de Blender',completed:256,total:1024,unit:'bytes',completedComponents:1,totalComponents:8,...patch});
+test('download percentage is computed from transferred bytes, never trusted from a log',()=>{const p=progress(line({percent:99}));assert.equal(p.progress,25);assert.equal(p.transferred,256);assert.equal(p.total,1024);assert.equal(p.completedComponents,1)});
+test('unknown-length commands remain indeterminate until an actual measurement arrives',()=>{assert.equal(progress(line({stage:'command',completed:0,total:null,unit:null})).progress,null);assert.equal(progress(line({completed:0,total:0})).progress,null)});
+test('invalid or out-of-range measurements are treated as ordinary output',()=>{for(const patch of [{completed:-1},{total:10},{completed:NaN},{totalComponents:0},{completedComponents:9},{label:null},{schemaVersion:3}])assert.equal(progress(line(patch)),null);assert.equal(progress('npm 90%'),null)});
+test('partial UTF8 records, CRLF and ordinary logs are handled without losing measurements',()=>{const events=[],logs=[],parser=reader(p=>events.push(p),s=>logs.push(s));const bytes=Buffer.from('Installation\r\n'+line({})+'\r\n'+line({stage:'complete',completed:8,total:8,unit:'components',completedComponents:8}));for(let i=0;i<bytes.length;i+=7)parser.write(bytes.subarray(i,i+7));parser.end();assert.equal(events.length,2);assert.equal(events[0].stageLabel,'Téléchargement de Blender');assert.equal(events[1].progress,100);assert.equal(logs.join(''),'Installation\n')});

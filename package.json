@@ -1,7 +1,7 @@
 {
   "name": "motion-studio",
   "productName": "Motion Studio",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Atelier local de motion design et bibliothèque unifiée de compétences",
   "author": "CDINNOV",
   "private": true,
@@ -60,7 +60,9 @@
       "synth-worker.cjs",
       "video-process.cjs",
       "hardware.cjs",
-      "updates.cjs"
+      "updates.cjs",
+      "storyboard.cjs",
+      "install-progress.cjs"
     ],
     "asarUnpack": [
       "node_modules/ffmpeg-static/**",
@@ -85,7 +87,10 @@
       "TOOLBOX-0.4.md",
       "VIDEO-PROCESS.md",
       "hardware-probe.ps1",
-      "HARDWARE.md"
+      "HARDWARE.md",
+      "provision-progress.ps1",
+      "provision-ui.ps1",
+      "INSTALLATION.md"
     ],
     "win": {
       "target": "nsis",
@@ -98,7 +103,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "shortcutName": "Motion Studio",
-      "runAfterFinish": false,
+      "runAfterFinish": true,
       "include": "installer.nsh"
     },
     "publish": {

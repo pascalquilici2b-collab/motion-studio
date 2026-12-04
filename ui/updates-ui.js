@@ -96,6 +96,7 @@
   const project=p,projectGeneration=generation;lock(v);render();
   try{
    await flush();
+   if(window.StoryboardUI?.beforeClose)await StoryboardUI.beforeClose();
    if(id!==command)return;
    if(!live(v)||p!==project||generation!==projectGeneration||dirty||savePromise)throw Error('Le projet n’a pas été enregistré. Vérifiez-le avant de redémarrer.');
    if(status.state!=='ready')throw Error('La mise à jour n’est plus prête à installer.');

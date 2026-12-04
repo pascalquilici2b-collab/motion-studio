@@ -2,8 +2,7 @@
 
 // Fail-closed VM imports: no real child_process, Electron, network, account,
 // environment, executable discovery or assistant filesystem access is exposed.
-// main/UI are inspected as text; only the launch handler runs with VM stubs.
-// Neither module is imported or booted.
+// Only the UI launch handler runs with VM stubs; the app is never booted.
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -15,7 +14,6 @@ const {EventEmitter}=require('node:events');
 const base=path.resolve(__dirname,'..');
 const assistantSource=fs.readFileSync(path.join(base,'assistant.cjs'),'utf8');
 const coreSource=fs.readFileSync(path.join(base,'core.cjs'),'utf8');
-const mainSource=fs.readFileSync(path.join(base,'main.cjs'),'utf8');
 const uiSource=fs.readFileSync(path.join(base,'ui/app.js'),'utf8');
 const VIDEO='a'.repeat(64),OTHER='b'.repeat(64);
 const clone=value=>structuredClone(value);
@@ -260,35 +258,25 @@ test('assistant regression: cancellation settles even if kill fails and close ne
   }
 });
 
-test('wiring read only: main checks launch revision and save revision before persistence',()=>{
-  const branch=mainSource.split("case 'assistant-run':{")[1]?.split("case 'assistant-cancel':")[0];assert.ok(branch);
-  assert.ok(branch.indexOf('data.revision!==project.revision')<branch.indexOf('assistant.run('));
-  assert.match(branch,/project\.modules\.map/);assert.match(branch,/skillCatalog\.file\(s\)/);
-  assert.match(branch,/assistant\.run\(project,store,skills,save,/);
-  const save=mainSource.match(/function save\(p,revision\)\{([\s\S]*?)\n\}/)?.[1];assert.ok(save);
-  assert.match(save,/revision!==project\.revision/);assert.match(save,/conflicts/);
-  assert.ok(save.indexOf('revision!==project.revision')<save.indexOf("'project.json'"));
-  assert.ok(save.indexOf('validateMedia(validate(p),store)')<save.indexOf("'project.json'"));
-  assert.match(mainSource,/case 'assistant-cancel':[^\n]*assistant\.cancel\(\)/);
-  assert.match(mainSource,/r\.canceled\?null:(?:await\s+)?skillCatalog\.add\(r\.filePaths\[0\]\)/);
+// Main's revision and preparation checks are exercised in assistant-main.test.cjs.
+
+test('wiring read only: Prepare awaits the storyboard flow and never directly launches creation',async()=>{
+  const handler=uiSource.match(/\$\(['"]generateBtn['"]\)\.onclick\s*=\s*(async\s*\(\)\s*=>\s*\{[\s\S]*?\});\s*(?:\r?\n|$)/)?.[1];assert.ok(handler);
+  const calls=[],errors=[];let release,settled=false;
+  const gate=new Promise(resolve=>{release=resolve});
+  const StoryboardUI={prepare:async()=>{calls.push('prepare');await gate;calls.push('prepared');}};
+  const launch=vm.runInNewContext('('+handler+')',{window:{StoryboardUI},StoryboardUI,
+    api:{call:async name=>{throw Error('Unexpected direct IPC: '+name);}},fail:error=>errors.push(error)
+  },{timeout:1000});
+  const pending=launch().then(()=>{settled=true;});await Promise.resolve();
+  assert.deepEqual(calls,['prepare']);assert.equal(settled,false);
+  release();await pending;assert.deepEqual(calls,['prepare','prepared']);assert.deepEqual(errors,[]);
+  StoryboardUI.prepare=async()=>{throw Error('Planning rejected');};await launch();assert.equal(errors.at(-1).message,'Planning rejected');
 });
 
-test('wiring read only: UI awaits flush and passes the current revision and selected provider/mode',async()=>{
+test('wiring read only: absent storyboard UI reports failure without falling back to paid creation',async()=>{
   const handler=uiSource.match(/\$\(['"]generateBtn['"]\)\.onclick\s*=\s*(async\s*\(\)\s*=>\s*\{[\s\S]*?\});\s*(?:\r?\n|$)/)?.[1];assert.ok(handler);
-  const calls=[],errors=[],selection={provider:{value:'claude'},creationMode:{value:'edit'},effort:{value:'high'}};
-  const p={brief:'Create an animation',revision:7,production:{durationFrames:120,fps:30}},jobs={};
-  let release,flushed=false;const gate=new Promise(resolve=>{release=resolve});
-  const launch=vm.runInNewContext('('+handler+')',{
-    p,jobs,$:id=>selection[id],flush:async()=>{await gate;flushed=true},
-    api:{call:async(name,data)=>{assert.equal(flushed,true);calls.push({name,data:clone(data)});return {id:'test-job'}}},
-    showJobs(){},updateJobIndicator(){},fail:error=>errors.push(error)
-  },{timeout:1000});
-  const pending=launch();await Promise.resolve();assert.equal(calls.length,0,'launch must wait for flush');
-  // flush may update the revision; the user may change selectors while it runs.
-  p.revision=8;selection.provider.value='codex';selection.creationMode.value='html';selection.effort.value='medium';
-  release();await pending;assert.deepEqual(errors,[]);assert.equal(calls.length,1);assert.equal(calls[0].name,'assistant-run');
-  assert.equal(calls[0].data.revision,8);assert.equal(calls[0].data.provider,'codex');assert.equal(calls[0].data.mode,'html');
-  assert.equal(calls[0].data.effort,'medium');assert.deepEqual(calls[0].data.settings,p.production);assert.equal(jobs.assistant.id,'test-job');
-  assert.match(uiSource,/assistant:'assistant-cancel'/);
-  assert.match(uiSource,/\$\('generateBtn'\)\.disabled=jobs\.assistant\?\.state==='running'/);
+  const errors=[],calls=[];
+  const launch=vm.runInNewContext('('+handler+')',{window:{},api:{call:async name=>calls.push(name)},fail:error=>errors.push(error)},{timeout:1000});
+  await launch();assert.equal(calls.length,0);assert.equal(errors.length,1);assert.match(errors[0].message,/Préparation indisponible/);
 });

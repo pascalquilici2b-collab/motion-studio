@@ -13,7 +13,7 @@ const crypto = require('node:crypto');
 const {EventEmitter, once} = require('node:events');
 const {Readable} = require('node:stream');
 const base = path.resolve(__dirname, '..');
-const sources = Object.fromEntries(['main.cjs', 'studio-services.cjs', 'core.cjs', 'timing.cjs', 'delivery.cjs', 'production.cjs', 'updates.cjs'].map(name => [name, fs.readFileSync(path.join(base, name), 'utf8')]));
+const sources = Object.fromEntries(['main.cjs', 'studio-services.cjs', 'core.cjs', 'timing.cjs', 'delivery.cjs', 'production.cjs', 'updates.cjs', 'storyboard.cjs', 'install-progress.cjs'].map(name => [name, fs.readFileSync(path.join(base, name), 'utf8')]));
 const VIDEO = 'a'.repeat(64), IMAGE = 'b'.repeat(64), IMPORTED = 'c'.repeat(64), OTHER = 'd'.repeat(64);
 const FILM = '11111111-1111-4111-8111-111111111111';
 const clone = value => structuredClone(value);
@@ -267,7 +267,7 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
   const modules = new Map();
   const known = {
     'node:fs': disk, 'node:path': path, 'node:crypto': crypto,
-    'node:events': {EventEmitter, once}, 'node:stream': {Readable}, 'node:http': http,
+    'node:string_decoder': require('node:string_decoder'), 'node:events': {EventEmitter, once}, 'node:stream': {Readable}, 'node:http': http,
     'node:child_process': {spawn}, electron,
     './media.cjs': {MediaStore, FF: () => 'QA_FFMPEG', extensions: ['mp4', 'png'], probe: async () => { throw Error('Unexpected real delivery probe'); }, run: async () => { throw Error('Unexpected encoder run'); }},
     './production.cjs': {Production}, './assistant.cjs': {AssistantJob}, './catalog.cjs': {Catalog},
@@ -307,7 +307,7 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
       constructor(options) {super(options); h.updater = this;}
     }};
   }
-  const p = core.initial(); p.revision = 7; p.fps = 24; p.scenes[0].duration = 1 / 24; p.production = {seconds: 2, loop: true}; p.media = [IMAGE];
+  const p = core.initial(); p.brief = 'Une invitation animée.'; p.revision = 7; p.fps = 24; p.scenes[0].duration = 1 / 24; p.production = {seconds: 2, loop: true}; p.media = [IMAGE];
   seed(path.join(root, 'project.json'), JSON.stringify(p));
   h.setLast = (value = {}) => seed(path.join(root, 'last-export.json'), JSON.stringify({state: 'done', output: h.lastFile, revision: 7, ...value}));
   h.setLast();
@@ -901,7 +901,7 @@ test('update boundary: install rejects missing, stale and non-integer revision b
   for (const revision of [undefined, null, 7, '8', 8.5]) await assert.rejects(h.ipc('update-install', {revision}), /projet|Enregistrez/i);
   assert.equal(updateInstalls(h).length, 0); assert.equal(h.updater.isInstalling, false);
   await h.ipc('update-install', {revision: 8});
-  assert.deepEqual(updateInstalls(h), [['install', true, true]]);
+  assert.deepEqual(updateInstalls(h), [['install', false, true]]);
   assert.equal(JSON.parse(h.disk.readFileSync(path.join(h.root, 'project.json'))).revision, 8);
 });
 
@@ -1083,4 +1083,32 @@ for (const failure of ['throw', 'error-event']) test('update boundary: installer
   await h.edit(); assert.equal(h.project().revision, 8);
   const event = h.window.close(); assert.equal(event.defaultPrevented, true);
   assert.equal(h.events.at(-1).type, 'closing');
+});
+
+function storyboardContent(){return {reformulation:'Une invitation animée.',direction:'Papier crème et typographie noire.',audio:'Piano.',scenes:[{title:'Invitation',description:'Le titre se déplie.',motion:'Déploiement en une seconde.',duration:2,screenText:'Bienvenue',audio:'Une note',sourceIds:[]}]};}
+test('storyboard preparation does not save or render; explicit creation uses the approved content',async()=>{
+ const h=await harness(),before=h.project();
+ await h.ipc('assistant-plan',{revision:before.revision,provider:'codex',mode:'html',effort:'high',settings:{seconds:8}});
+ const [snapshot,,,,,planning]=h.assistantCalls[0];assert.equal(planning.mode,'storyboard');assert.equal(planning.effort,'medium');assert.deepEqual(h.project(),before);assert.equal(h.production.creates.length,0);
+ const receipt=await planning.onStoryboard(storyboardContent(),snapshot,new AbortController().signal);h.assistant.job={state:'done',...receipt};
+ const proposal=await h.ipc('storyboard-get');assert.equal(proposal.draft.id,receipt.storyboardId);assert.deepEqual(h.project(),before);
+ const changed=clone(proposal.draft.content);changed.scenes[0].duration=3;const saved=await h.ipc('storyboard-save',{id:receipt.storyboardId,version:1,revision:before.revision,content:changed});
+ await assert.rejects(h.ipc('assistant-run',{revision:before.revision,storyboardId:receipt.storyboardId,storyboardVersion:1}),/changé/);
+ await h.ipc('assistant-run',{revision:before.revision,storyboardId:receipt.storyboardId,storyboardVersion:saved.version});
+ const creation=h.assistantCalls[1][5];assert.equal(creation.provider,'codex');assert.equal(creation.mode,'html');assert.equal(JSON.parse(creation.contract).settings.seconds,3);assert.equal(creation.approvedStoryboard.scenes[0].duration,3);
+});
+test('late storyboard callbacks cannot overwrite a concurrently edited project or the last proposal',async()=>{
+ const h=await harness(),before=h.project();
+ const first=await h.ipc('storyboard-propose',{revision:before.revision,content:storyboardContent(),options:{provider:'codex'}});
+ await h.ipc('assistant-plan',{revision:before.revision,provider:'codex',previousId:first.id,feedback:'Plus court'});
+ const [snapshot,,,,,planning]=h.assistantCalls[0];assert.equal(planning.planContext.feedback,'Plus court');await h.edit();
+ await assert.rejects(planning.onStoryboard(storyboardContent(),snapshot,new AbortController().signal),/projet a changé/);
+ const latest=await h.ipc('storyboard-get');assert.equal(latest.draft.id,first.id);assert.equal(latest.stale,true);assert.equal(h.project().name,'Concurrent user edit');
+});
+test('storyboard regeneration cancellation retains the prior proposal and is guarded against update installation',async()=>{
+ const h=await harness({realUpdates:true}),before=h.project();const first=await h.ipc('storyboard-propose',{revision:before.revision,content:storyboardContent(),options:{}});
+ await h.readyUpdate();await h.ipc('assistant-plan',{revision:before.revision,previousId:first.id});
+ await assert.rejects(h.ipc('update-install',{revision:before.revision}),/opérations/);
+ const [snapshot,,,,,planning]=h.assistantCalls[0],controller=new AbortController();controller.abort();await assert.rejects(planning.onStoryboard(storyboardContent(),snapshot,controller.signal),/annulée/);
+ assert.equal((await h.ipc('storyboard-get')).draft.id,first.id);assert.deepEqual(h.project(),before);
 });

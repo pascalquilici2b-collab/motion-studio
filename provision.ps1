@@ -1,11 +1,17 @@
-param([Parameter(Mandatory=$true)][ValidateSet('blender','comfy','excalidraw','open-design','rembg','realesrgan','remotion','hyperframes','all')][string]$Component,[switch]$CheckOnly)
+param([Parameter(Mandatory=$true)][ValidateSet('blender','comfy','excalidraw','open-design','rembg','realesrgan','remotion','hyperframes','all')][string]$Component,[switch]$CheckOnly,[switch]$ProgressEvents,[string]$ProgressFile,[string]$CancelFile,[switch]$Nested,[ValidateRange(0,8)][int]$BatchCompleted=0,[ValidateRange(0,8)][int]$BatchTotal=0)
 $ErrorActionPreference='Stop'
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
 $base=Join-Path $env:LOCALAPPDATA 'MotionStudio'
 $downloads=Join-Path $base 'downloads'
 $env:NODE_USE_SYSTEM_CA='1'; $env:UV_SYSTEM_CERTS='true'; $env:DISABLE_TELEMETRY='true'
-function Run($exe,$arguments){ & $exe @arguments; if($LASTEXITCODE -ne 0){throw "Commande interrompue ($LASTEXITCODE) : $exe"} }
-function Download($url,$file){Write-Host "Telechargement : $url"; Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $file}
+. (Join-Path $PSScriptRoot 'provision-progress.ps1')
+[Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)
+function Progress($stage,$label){
+ # Function-only test harnesses may omit the display layer.
+ if(Get-Command Write-MotionProgress -ErrorAction SilentlyContinue){Assert-MotionNotCancelled;Write-MotionProgress -Stage $stage -Label $label -Force}
+}
+function Run($exe,$arguments){Invoke-MotionInstallCommand -FilePath $exe -Arguments $arguments -Label ('Execution de '+[IO.Path]::GetFileName($exe))}
+function Download($url,$file){Receive-MotionDownload -Url $url -File $file;Progress 'verify' 'Verification du telechargement'}
 function GitHubAsset($repo,$pattern){
  $release=Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{'User-Agent'='Motion-Studio'}
  $asset=@($release.assets | Where-Object {$_.name -match $pattern}) | Select-Object -First 1
@@ -18,7 +24,7 @@ function GitHubAsset($repo,$pattern){
 }
 function UV{
  $exe=Join-Path $base 'uv\uv.exe'
- if(-not(Test-Path $exe)){$zip=GitHubAsset 'astral-sh/uv' '^uv-x86_64-pc-windows-msvc\.zip$'; Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $base 'uv') -Force}
+ if(-not(Test-Path $exe)){$zip=GitHubAsset 'astral-sh/uv' '^uv-x86_64-pc-windows-msvc\.zip$'; Expand-MotionArchive -LiteralPath $zip -DestinationPath (Join-Path $base 'uv') -Force}
  return $exe
 }
 function Node([int]$MinimumMajor=22){
@@ -31,7 +37,7 @@ function Node([int]$MinimumMajor=22){
  $sums=(Invoke-WebRequest -UseBasicParsing "$url/SHASUMS256.txt").Content; $line=($sums -split "`n" | Where-Object {$_ -match ([regex]::Escape($name)+'$')}); if(-not $line){throw 'Empreinte Node absente'}
  $file=Join-Path $downloads $name; Download "$url/$name" $file
  if((Get-FileHash $file -Algorithm SHA256).Hash -ne ($line -split '\s+')[0]){throw 'Empreinte Node incorrecte'}
- Expand-Archive -LiteralPath $file -DestinationPath (Join-Path $base 'node') -Force
+ Expand-MotionArchive -LiteralPath $file -DestinationPath (Join-Path $base 'node') -Force
  return (Join-Path $base "node\node-$version-win-x64\node.exe")
 }
 # 0.4 components are opt-in individually or through the explicitly requested 'all' installer.
@@ -148,11 +154,13 @@ function InstallComfy {
   # Never pip-install over an existing user environment, even after a failed probe.
   if(Test-Path -LiteralPath $venv){
    if(-not(Test-Path -LiteralPath $python -PathType Leaf) -or -not(Test-Path -LiteralPath (Join-Path $repo 'main.py') -PathType Leaf)){throw 'Installation ComfyUI existante incomplete, conservee. Verifier comfy-venv et ComfyUI avant toute reinstallation.'}
+   Progress 'verify' 'Verification du moteur ComfyUI existant'
    $existing=Get-MotionHardware -ComfyPython $python -Runtime
    if(-not $existing.comfy.available){throw ('Environnement ComfyUI existant conserve. '+$existing.comfy.error)}
    Write-Output "Environnement ComfyUI existant conserve : $($existing.comfy.backend). Aucun paquet ou modele ajoute."
    return
   }
+  Progress 'verify' 'Detection du materiel ComfyUI'
   $hardware=Get-MotionHardware
   $windowsBuild=0
   try{$windowsBuild=[int](Get-CimInstance -ClassName Win32_OperatingSystem -OperationTimeoutSec 5 -ErrorAction Stop).BuildNumber}catch{}
@@ -161,7 +169,7 @@ function InstallComfy {
   if(-not(Test-Path -LiteralPath (Join-Path $repo 'main.py') -PathType Leaf)){
    if(Test-Path -LiteralPath $repo){throw 'Dossier ComfyUI existant incomplet, conserve. Verifier son contenu avant installation.'}
    $zip=Join-Path $downloads 'ComfyUI.zip';Download 'https://github.com/Comfy-Org/ComfyUI/archive/refs/heads/master.zip' $zip
-   $stage=Join-Path $downloads ('comfy-'+[guid]::NewGuid());Expand-Archive -LiteralPath $zip -DestinationPath $stage
+   $stage=Join-Path $downloads ('comfy-'+[guid]::NewGuid());Expand-MotionArchive -LiteralPath $zip -DestinationPath $stage
    $src=@(Get-ChildItem -LiteralPath $stage -Directory)
    if($src.Count -ne 1 -or -not(Test-Path -LiteralPath (Join-Path $src[0].FullName 'main.py'))){throw 'Archive ComfyUI incomplete'}
    $sourcePath=[IO.Path]::GetFullPath($src[0].FullName);$targetPath=[IO.Path]::GetFullPath($repo)
@@ -176,6 +184,7 @@ function InstallComfy {
    Run $uv @('pip','install','--no-config','--python',$python,'--reinstall','--index-url','https://download.pytorch.org/whl/cpu','torch','torchvision','torchaudio')
   }
   Run $uv @('pip','install','--no-config','--python',$python,'--default-index','https://pypi.org/simple','-r',(Join-Path $repo 'requirements.txt'))
+  Progress 'verify' 'Essai de calcul ComfyUI'
   $verified=Get-MotionHardware -ComfyPython $python -Runtime
   if(-not $verified.comfy.available){throw ('Installation non validee, aucun succes annonce. '+$verified.comfy.error)}
   # Compatibility receipt only. Launch always reprobes instead of trusting this file.
@@ -186,6 +195,9 @@ function InstallComfy {
 }
 try{
  if($CheckOnly){Write-Output "Prerequis $Component : Windows x64, reseau HTTPS, espace libre. Dossier : $base"; exit 0}
+ $total=if($BatchTotal){$BatchTotal}elseif($Component -eq 'all'){8}else{1}
+ Initialize-MotionProgress -Component $Component -ProgressFile $ProgressFile -CancelFile $CancelFile -ProgressEvents:$ProgressEvents -CompletedComponents $BatchCompleted -TotalComponents $total
+ Assert-MotionNotCancelled
  New-Item -ItemType Directory -Force -Path $base,$downloads | Out-Null
  if($Component -eq 'all'){
   $checks=@{
@@ -199,9 +211,17 @@ try{
    hyperframes=@((Join-Path $base 'engines\hyperframes\node_modules\hyperframes\bin\hyperframes.mjs'),(Join-Path $base 'engines\hyperframes\installation.json'))
   }
   foreach($part in @('blender','comfy','excalidraw','open-design','rembg','realesrgan','remotion','hyperframes')){
+   Assert-MotionNotCancelled;$script:MotionProgress.Component=$part
+   Progress 'prepare' ('Preparation de '+$part)
    $missing=@($checks[$part] | Where-Object {-not(Test-Path -LiteralPath $_ -PathType Leaf) -or (Get-Item -LiteralPath $_ -ErrorAction SilentlyContinue).Length -eq 0})
-   if($missing.Count -eq 0){Write-Output "Deja present : $part"}else{& $PSCommandPath -Component $part;if($LASTEXITCODE -ne 0){throw "Installation interrompue : $part"}}
+   if($missing.Count -eq 0){Write-Output "Deja present : $part";Complete-MotionComponent -Nested -Skipped}else{
+    & $PSCommandPath -Component $part -ProgressEvents:$ProgressEvents -ProgressFile $ProgressFile -CancelFile $CancelFile -Nested -BatchCompleted $script:MotionProgress.CompletedComponents -BatchTotal $total
+    if($LASTEXITCODE -ne 0){throw "Installation interrompue : $part"}
+    $script:MotionProgress.CompletedComponents++
+   }
   }
+  $script:MotionProgress.Component='all'
+  Write-MotionProgress -Stage 'complete' -State 'done' -Label 'Installation des outils terminee' -Completed $total -Total $total -Unit 'components' -Force
   exit 0
  }
  switch($Component){
@@ -235,7 +255,7 @@ try{
   $model=VerifiedAsset 'danielgatis/rembg' 'v0.0.0' 'u2netp.onnx' 4574861 $modelHash
   # This MD5 is published in rembg v2.0.67/rembg/sessions/u2netp.py.
   if((Get-FileHash -LiteralPath $model -Algorithm MD5).Hash -ne '8e83ca70e441ab06c318d82300c84806'){throw 'Empreinte u2netp amont incorrecte'}
-  Copy-Item -LiteralPath $model -Destination (Join-Path $models 'u2netp.onnx') -Force
+  Copy-MotionFile $model (Join-Path $models 'u2netp.onnx')
   # Alpha matting is not used by this integration; skip its eager numba compilation.
   $env:NUMBA_DISABLE_JIT='1';$env:OMP_NUM_THREADS='2'
   Run $python @('-I','-B','-c','import rembg, onnxruntime; print(rembg.__version__, onnxruntime.get_available_providers())')
@@ -245,7 +265,7 @@ try{
   $folder=Join-Path $base 'realesrgan';New-Item -ItemType Directory -Force -Path $folder | Out-Null
   $sha='abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d'
   $zip=VerifiedAsset 'xinntao/Real-ESRGAN' 'v0.2.5.0' 'realesrgan-ncnn-vulkan-20220424-windows.zip' 45474481 $sha
-  Expand-Archive -LiteralPath $zip -DestinationPath $folder -Force
+  Expand-MotionArchive -LiteralPath $zip -DestinationPath $folder -Force
   $exe=Join-Path $folder 'realesrgan-ncnn-vulkan.exe'
   foreach($required in @($exe,(Join-Path $folder 'models/realesrgan-x4plus.param'),(Join-Path $folder 'models/realesrgan-x4plus.bin'))){if(-not(Test-Path -LiteralPath $required -PathType Leaf)){throw "Archive incomplete : $required"}}
   # Official Windows -h returns -1 (unsigned 4294967295 in Node). No inference here.
@@ -270,14 +290,14 @@ try{
    $line=($sums -split "`n" | Where-Object {$_ -match ([regex]::Escape($name)+'\s*$')});if(-not $line){throw 'Empreinte Blender absente'}
    $file=Join-Path $downloads $name;Download "$url/$name" $file
    if((Get-FileHash $file -Algorithm SHA256).Hash -ne ($line.Trim() -split '\s+')[0]){throw 'Empreinte Blender incorrecte'}
-   Expand-Archive -LiteralPath $file -DestinationPath (Join-Path $base 'blender') -Force
+   Expand-MotionArchive -LiteralPath $file -DestinationPath (Join-Path $base 'blender') -Force
    $exe=Join-Path $base 'blender\blender-5.3.0-windows-x64\blender.exe'
   }
   $uv=UV; $venv=Join-Path $base 'blender-mcp-venv';$python=Join-Path $venv 'Scripts\python.exe'
   if(-not(Test-Path $python)){Run $uv @('venv','--python','3.12',$venv)}
   Run $uv @('pip','install','--python',$python,'mcp-for-blender==2.4.0')
   $addon=Join-Path $env:APPDATA 'Blender Foundation\Blender\5.3\scripts\addons';New-Item -ItemType Directory -Force $addon | Out-Null
-  Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'optional\blender_mcp.py') -Destination (Join-Path $addon 'blender_mcp.py') -Force
+  Copy-MotionFile (Join-Path $PSScriptRoot 'optional\blender_mcp.py') (Join-Path $addon 'blender_mcp.py')
   $setup=Join-Path $downloads 'enable_blender_mcp.py';[IO.File]::WriteAllText($setup,'import bpy; bpy.ops.preferences.addon_enable(module="blender_mcp"); bpy.ops.wm.save_userpref()')
   Run $exe @('-b','--python',$setup)
  }
@@ -287,15 +307,22 @@ try{
  'excalidraw'{
   $node=Node;$npm=Join-Path (Split-Path $node) 'npm.cmd';$env:PATH=(Split-Path $node)+';'+$env:PATH
   $target=Join-Path $base 'excalidraw';New-Item -ItemType Directory -Force $target | Out-Null
-  Copy-Item -Path (Join-Path $PSScriptRoot 'optional\excalidraw\*') -Destination $target -Force
+  foreach($source in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'optional\excalidraw') -File){Copy-MotionFile $source.FullName (Join-Path $target $source.Name)}
   Push-Location $target;try{Run $npm @('ci','--no-fund')}finally{Pop-Location}
  }
  'open-design'{
   $exe=Join-Path $env:LOCALAPPDATA 'Programs\Open Design\Open Design.exe'
-  if(-not(Test-Path $exe)){$file=GitHubAsset 'nexu-io/open-design' '(?i)(setup|win|windows).*\.exe$';$p=Start-Process -FilePath $file -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait;if($p.ExitCode -ne 0){throw 'Installation Open Design interrompue'}}
+  if(-not(Test-Path $exe)){$file=GitHubAsset 'nexu-io/open-design' '(?i)(setup|win|windows).*\.exe$';Run $file @('/S');if(-not(Test-Path -LiteralPath $exe)){throw 'Installation Open Design incomplete'}}
   $null=Node
-  Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'optional\open-design-proxy.mjs') -Destination (Join-Path $base 'open-design-proxy.mjs') -Force
+  Copy-MotionFile (Join-Path $PSScriptRoot 'optional\open-design-proxy.mjs') (Join-Path $base 'open-design-proxy.mjs')
  }
  }
  Write-Output "Installation terminee : $Component"
-}catch{Write-Error $_;exit 1}
+ Assert-MotionNotCancelled;Complete-MotionComponent -Nested:$Nested
+ exit 0
+}catch{
+ $failure=$_;$cancelled=($_.Exception -is [OperationCanceledException]) -or ($CancelFile -and (Test-Path -LiteralPath $CancelFile))
+ try{Write-MotionProgress -Stage 'complete' -State $(if($cancelled){'cancelled'}else{'error'}) -Label $failure.Exception.Message -Force}catch{}
+ [Console]::Error.WriteLine($failure.Exception.Message)
+ if($cancelled){exit 2};exit 1
+}

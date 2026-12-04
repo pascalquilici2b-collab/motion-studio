@@ -1,0 +1,26 @@
+#modal:has(.storyboard-panel){width:900px}
+#modal[open]:has(.storyboard-panel){display:flex;flex-direction:column}
+#modal:has(.storyboard-panel) .modal-head{flex:none}
+#modal:has(.storyboard-panel) #modalBody{min-height:0;padding:4px}
+.storyboard-panel{font-family:var(--font);display:flex;flex-direction:column;gap:14px}
+.storyboard-panel p{margin:0}.storyboard-panel progress{margin:0 0 4px}
+.storyboard-editor{border:0;min-width:0;margin:0;padding:0}
+.storyboard-editor:disabled{opacity:.85}
+.storyboard-field textarea{min-height:78px;resize:vertical;max-height:300px}
+.storyboard-pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.storyboard-scene-top{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:16px}
+.storyboard-scenes{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:16px}
+.storyboard-scene{border:1px solid var(--line);border-radius:8px;padding:16px}
+.storyboard-scene-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.storyboard-scene-head h3{margin:0;font-size:16px;font-weight:600}
+.storyboard-scene-actions{display:flex;gap:4px}.storyboard-scene-actions button{width:30px;min-height:30px;padding:5px}
+.storyboard-summary,.storyboard-status,.storyboard-muted{font-size:14px;color:var(--secondary)}
+.storyboard-source-list{display:flex;flex-direction:column;gap:8px;max-height:180px;overflow:auto;padding:12px 4px}
+.storyboard-source-list span{overflow-wrap:anywhere}.storyboard-sources{margin-top:0}
+.storyboard-warning{padding:10px 12px;border-left:2px solid var(--line-strong)}
+.storyboard-error{padding:10px 12px;border:1px solid var(--danger);border-radius:6px;color:var(--danger);white-space:pre-wrap;overflow-wrap:anywhere}
+.storyboard-feedback{margin:0}.storyboard-feedback textarea{min-height:64px;resize:vertical}
+.storyboard-footer{position:sticky;bottom:-4px;z-index:1;flex-wrap:wrap;margin-top:auto;padding:12px 0 4px;background:var(--surface);border-top:1px solid var(--line)}
+.storyboard-editor>button{margin-top:12px}
+.storyboard-recovery{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.storyboard-recovery>button:first-child{white-space:normal;text-align:left}
+@media(max-width:720px){.storyboard-pair{grid-template-columns:1fr;gap:0}.storyboard-scene-top{grid-template-columns:1fr}.storyboard-scene{padding:12px}.storyboard-footer{gap:6px}.storyboard-footer button{font-size:13px;padding-inline:10px}}

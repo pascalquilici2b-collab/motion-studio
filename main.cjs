@@ -5,6 +5,7 @@ const {initial,validate,validateMedia,sceneFromMedia,splitScene,plan,labels,atom
 const {MediaStore,FF,extensions}=require('./media.cjs');const archives=require('./archive.cjs'),audioRender=require('./audio-render.cjs');
 const Timing=require('./timing.cjs'),{StudioServices}=require('./studio-services.cjs');
 const Creative=require('./creative.cjs');
+const {Storyboards}=require('./storyboard.cjs');let storyboards;
 const HardwareProfile=require('./hardware.cjs');let hardware,assistantPreparation,renderActive=false;
 const {Updates,createElectronUpdater}=require('./updates.cjs');let updates,ipcInFlight=0,actionInFlight=0;
 const {Readable}=require('node:stream');const {Catalog}=require('./catalog.cjs');const {AssistantJob}=require('./assistant.cjs');
@@ -74,11 +75,12 @@ function toolStatus(){return require('./toolbox.cjs').list(resources())}
 function install(id){
  if(!['blender','comfy','excalidraw','open-design','rembg','realesrgan','remotion','hyperframes','all'].includes(id))throw Error('Composant inconnu');
  if(installJob?.state==='running')throw Error('Une installation est déjà en cours');
- installJob={id,state:'running',log:''};send({type:'install',job:installJob});
+ installJob={id,state:'running',log:'',progress:null};send({type:'install',job:installJob});
  const script=path.join(app.isPackaged?process.resourcesPath:__dirname,'provision.ps1');
- const child=spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',script,'-Component',id],{windowsHide:true});
- const log=d=>{installJob.log=(installJob.log+d.toString()).slice(-5000);send({type:'install',job:installJob})};child.stdout.on('data',log);child.stderr.on('data',log);
- child.on('error',e=>{installJob.state='error';installJob.log=e.message;send({type:'install',job:installJob})});child.on('close',code=>{installJob.state=code===0?'done':'error';send({type:'install',job:installJob});void hardware?.scan(true).catch(()=>{})});return installJob;
+ const child=spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',script,'-Component',id,'-ProgressEvents'],{windowsHide:true});
+ const log=d=>{installJob.log=(installJob.log+d.toString()).slice(-5000);send({type:'install',job:installJob})};
+ const measured=require('./install-progress.cjs').reader(value=>{Object.assign(installJob,value);send({type:'install',job:installJob})},log);child.stdout.on('data',chunk=>measured.write(chunk));child.stderr.on('data',log);
+ child.on('error',e=>{installJob.state='error';installJob.log=e.message;send({type:'install',job:installJob})});child.on('close',code=>{measured.end();installJob.state=code===0?'done':'error';if(code===0)installJob.progress=100;send({type:'install',job:installJob});void hardware?.scan(true).catch(()=>{})});return installJob;
 }
 function applicationBusy(){return !!(renderActive||studio?.busy()||store?.job?.state==='running'||installJob?.state==='running'||assistantPreparation||assistant?.active||assistant?.job?.state==='running'||assistant?.job?.stopping||ipcInFlight||actionInFlight);}
 async function action(name,data={}){
@@ -89,18 +91,32 @@ async function action(name,data={}){
 async function dispatchAction(name,data={}){
  switch(name){
  case 'get':return {...studio.snapshot(),project,labels,job,installJob,importJob:store.job,assistantJob:assistant.job,media:store.list().filter(a=>project.media.includes(a.id))};
+ case 'storyboard-get':return storyboards.get(project,data.id);
+ case 'storyboard-propose':{if(data.revision!==project.revision)throw Error('Le projet a changé.');const draft=storyboards.create(data.content,structuredClone(project),project,data.options||{});send({type:'storyboard',id:draft.id});return draft;}
+ case 'storyboard-save':return storyboards.save(data,project);
+ case 'assistant-plan':
  case 'assistant-run':{
+  const planning=name==='assistant-plan';
+  if(planning&&!project.brief.trim())throw Error('Décrivez votre vidéo.');
+  const approvalRequest=!planning&&data.storyboardId?{...data}:null;
+  const approved=approvalRequest?storyboards.approve(approvalRequest,project):null;
+  if(approved)data=approved;
+  const planContext=planning?storyboards.context(data.previousId,data.feedback||''):null;
+  if(planning)require('./storyboard.cjs').options(data);
   if(assistantPreparation||assistant.active||assistant.job?.state==='running')throw Error('Une création est déjà en cours');
   if(data.revision!==project.revision)throw Error('Le projet a changé. Relisez-le avant de créer.');
-  const preparation={controller:new AbortController(),job:{id:crypto.randomUUID(),name:'Préparation',state:'running',stage:'hardware',progress:0}};assistantPreparation=preparation;assistant.job=preparation.job;send({type:'assistant',job:{...preparation.job}});
+  const preparation={controller:new AbortController(),job:{id:crypto.randomUUID(),name:planning?'Scénario':'Préparation',mode:planning?'storyboard':data.mode,state:'running',stage:'hardware',progress:0}};assistantPreparation=preparation;assistant.job=preparation.job;send({type:'assistant',job:{...preparation.job}});
   try{
    const cancelled=new Promise((_,reject)=>preparation.controller.signal.addEventListener('abort',()=>reject(Error('Création annulée')),{once:true}));
    const machine=await Promise.race([hardware.scan(),cancelled]);
    if(preparation.controller.signal.aborted)throw Error('Création annulée');
    if(data.revision!==project.revision)throw Error('Le projet a changé. Relisez-le avant de créer.');
    const list=catalog(),selected=project.modules.map(id=>list.find(x=>x.id===id)).filter(Boolean),skills=selected.map(s=>({id:s.id,name:s.displayName||s.name,file:skillCatalog.file(s)}));
+   if(approvalRequest)data=storyboards.approve(approvalRequest,project);
+   const snapshot=structuredClone(project);
+   const creation=planning?{provider:data.provider||'claude',effort:'medium',mode:'storyboard',planContext:{...planContext,settings:data.settings||{},creationMode:data.mode||'auto'},onStoryboard:async(content,source,signal)=>{const draft=storyboards.create(content,source,project,data,signal);return {storyboardId:draft.id,storyboardVersion:draft.version};}}:{...studio.assistantOptions(data,snapshot),approvedStoryboard:data.approvedStoryboard};
    assistantPreparation=null;assistant.job=null;
-   return assistant.run(project,store,skills,save,[path.join(resources(),'plugin'),skillCatalog.root],{...studio.assistantOptions(data,structuredClone(project)),hardwareContext:HardwareProfile.context(machine,project.brief,plan(project.brief))});
+   return assistant.run(snapshot,store,skills,save,[path.join(resources(),'plugin'),skillCatalog.root],{...creation,hardwareContext:HardwareProfile.context(machine,project.brief,plan(project.brief))});
   }catch(e){if(!assistant.active){preparation.job.state=preparation.controller.signal.aborted?'cancelled':'error';preparation.job.error=e.message;assistant.job=preparation.job;send({type:'assistant',job:{...preparation.job}});}throw e;}
   finally{if(assistantPreparation===preparation)assistantPreparation=null;}
  }
@@ -155,6 +171,7 @@ app.on('second-instance',()=>{win?.show();win?.focus()});
 app.whenReady().then(async()=>{
  root=app.getPath('userData');fs.mkdirSync(root,{recursive:true});hardware=new HardwareProfile.Hardware(root,resources(),{graphics:()=>app.getGPUFeatureStatus?.()||{}});hardware.rebuild();store=new MediaStore(root,event=>{if(!studio?.suppressImport)send(event)});studio=new StudioServices(root,store,send,()=>project,save,resources(),()=>renderActive||job?.state==='running');assistant=new AssistantJob(root,send);skillCatalog=new Catalog(resources(),root);protocol.handle('studio-media',mediaProtocol);const file=path.join(root,'project.json');
  try{project=validate(JSON.parse(fs.readFileSync(file)))}catch{if(fs.existsSync(file))fs.copyFileSync(file,file+'.recovery-'+Date.now());project=initial();atomic(file,project)}
+ storyboards=new Storyboards(root);
  updates=new Updates({engine:app.isPackaged?createElectronUpdater():null,currentVersion:app.getVersion?.()||'0.0.0',enabled:app.isPackaged,notify:update=>send({type:'app-update',update}),busy:applicationBusy,beforeInstall:()=>{closingApproved=false;},installFailed:()=>{closingApproved=false;}});
  session.defaultSession.setPermissionRequestHandler((wc,permission,cb)=>cb(false));
  win=new BrowserWindow({width:1440,height:920,minWidth:1050,minHeight:720,show:!process.env.MOTION_SMOKE&&!process.env.MOTION_TEST_HIDE,backgroundColor:'#14151a',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});

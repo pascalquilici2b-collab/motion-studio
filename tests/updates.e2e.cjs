@@ -49,7 +49,7 @@ const {_electron}=require('playwright'),fs=require('node:fs'),path=require('node
   await call('hardware-status');
   await page.getByRole('button',{name:'Enregistrer et redémarrer',exact:true}).click();
   for(let i=0;i<100&&!fs.existsSync(path.join(data,'install-request.json'));i++)await new Promise(r=>setTimeout(r,50));
-  const installed=JSON.parse(fs.readFileSync(path.join(data,'install-request.json'),'utf8'));assert.deepEqual(installed.args,[true,true]);assert.equal(installed.project.name,'Projet conservé après mise à jour');
+  const installed=JSON.parse(fs.readFileSync(path.join(data,'install-request.json'),'utf8'));assert.deepEqual(installed.args,[false,true]);assert.equal(installed.project.name,'Projet conservé après mise à jour');
   assert.equal((await call('update-status')).state,'installing');await assert.rejects(call('media-import',{paths:[]}));
   fs.writeFileSync(path.join(data,'report.json'),JSON.stringify({ok:true,requests,downloadRequests,checks:['manual-download','cancel','checksum-refusal','verified-download','save-before-install','restart-handoff-spy','http-blocked','mutations-blocked'],limitation:'Test installer never executed; handoff is mocked.'},null,2));console.log(JSON.stringify({ok:true,data}));
  }catch(error){console.error('Update scenario failed:',error);throw error;}finally{if(app){await app.evaluate(({app})=>app.exit(0)).catch(()=>{});await app.close().catch(()=>{});}server.closeAllConnections();await new Promise(r=>server.close(r));}
