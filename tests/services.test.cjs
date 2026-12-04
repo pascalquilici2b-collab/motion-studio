@@ -246,7 +246,7 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
   }
   const app = new EventEmitter();
   h.app = app;
-  Object.assign(app, {isPackaged: realUpdates, getVersion: () => '0.7.0', setName() {}, setPath() {}, getPath: name => name === 'userData' ? root : path.join(root, 'appdata'), requestSingleInstanceLock: () => true, quit() {
+  Object.assign(app, {isPackaged: realUpdates, getVersion: () => '0.7.0', setName() {}, setAppUserModelId() {}, setPath() {}, getPath: name => name === 'userData' ? root : path.join(root, 'appdata'), requestSingleInstanceLock: () => true, quit() {
     h.quitCalls = (h.quitCalls || 0) + 1;
     const event = {defaultPrevented: false, preventDefault() {this.defaultPrevented = true;}};
     app.emit('before-quit', event); h.quitPrevented = event.defaultPrevented;

@@ -39,6 +39,10 @@ Le flux utilisé par l’application est `https://github.com/pascalquilici2b-col
 
 Les essais nécessitant les modèles locaux de détourage/agrandissement et les comptes Claude/Codex restent des vérifications sur le poste équipé. Ils ne sont pas déclarés réussis par les tests hébergés.
 
+## Icône Windows
+
+Le logo source est `ui/logo.png`. `electron scripts/icon.cjs` le convertit, sans redessiner le visuel, en `assets/icon.png` et `assets/icon.ico` (16 à 256 pixels). Ces fichiers servent à la fenêtre, au favicon, à l’exécutable et aux icônes de l’installateur/désinstallateur. L’identifiant Windows reste `com.cdinnov.motionstudio`, identique à celui des raccourcis.
+
 ## Accès des collègues
 Le dépôt et les téléchargements sont publics à la demande de Pascal. Aucun compte GitHub ni invitation n’est nécessaire pour télécharger l’installateur. Les droits de modification restent réservés aux personnes autorisées. Aucun jeton privé n’est intégré à l’application ou partagé dans un lien.
 

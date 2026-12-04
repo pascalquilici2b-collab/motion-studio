@@ -13,6 +13,7 @@ const {Connections}=require('./connections.cjs'),{Accounts}=require('./assistant
 const {Readable}=require('node:stream');const {Catalog}=require('./catalog.cjs');const {AssistantJob}=require('./assistant.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'studio-media',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
 app.setName('Motion Studio');
+if(process.platform==='win32')app.setAppUserModelId('com.cdinnov.motionstudio');
 app.setPath('userData',process.env.MOTION_TEST_HOME||path.join(app.getPath('appData'),'Motion Studio'));
 let win,project,root,store,assistant,studio,skillCatalog,renderController,job=null,installJob=null,server,closingApproved=false;const token=crypto.randomBytes(32).toString('hex');
 const resources=()=>app.isPackaged?process.resourcesPath:__dirname;
@@ -192,7 +193,7 @@ app.whenReady().then(async()=>{
  connections=new Connections(root,{cloud,local:LocalAssistant,notify:send,busy:()=>!!(assistantPreparation||assistant?.active||assistant?.job?.state==='running'||installJob?.state==='running'),install:(provider,onProgress,signal)=>require('./accounts-install.cjs').installAssistant(resources(),provider,onProgress,signal)});
  updates=new Updates({engine:app.isPackaged?createElectronUpdater():null,currentVersion:app.getVersion?.()||'0.0.0',enabled:app.isPackaged,notify:update=>send({type:'app-update',update}),busy:applicationBusy,beforeInstall:()=>{closingApproved=false;},installFailed:()=>{closingApproved=false;}});
  session.defaultSession.setPermissionRequestHandler((wc,permission,cb)=>cb(false));
- win=new BrowserWindow({width:1440,height:920,minWidth:1050,minHeight:720,show:!process.env.MOTION_SMOKE&&!process.env.MOTION_TEST_HIDE,backgroundColor:'#14151a',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+ win=new BrowserWindow({width:1440,height:920,minWidth:1050,minHeight:720,icon:path.join(__dirname,'assets/icon.ico'),show:!process.env.MOTION_SMOKE&&!process.env.MOTION_TEST_HIDE,backgroundColor:'#14151a',autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
  ipcMain.handle('studio',async(event,name,data)=>{
   if(event.sender!==win.webContents)throw Error('Source invalide');
