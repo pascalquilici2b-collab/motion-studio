@@ -167,7 +167,7 @@ test('workflow prepares metadata after the alias and runs updates E2E last; publ
  const workflow=fs.readFileSync(path.resolve(__dirname,'../.github/workflows/release.yml'),'utf8');
  const copy=workflow.indexOf('Copy-Item "dist/Motion-Studio-$version-Setup.exe" release-files/Motion-Studio-Setup.exe'),prepareIndex=workflow.indexOf('node scripts/release.cjs prepare release-files');
  assert.ok(copy>=0&&prepareIndex>copy);assert.ok(prepareIndex>workflow.indexOf('Set-Content release-files/version.json'));assert.ok(prepareIndex>workflow.indexOf('git show -s --format=%cI $env:GITHUB_SHA'));
- const e2es=[...workflow.matchAll(/node (tests\/[\w-]+\.e2e\.cjs)/g)].map(m=>m[1]);assert.equal(e2es.at(-1),'tests/updates.e2e.cjs');assert.ok(e2es.includes('tests/production-size.e2e.cjs'));
+ const e2es=[...workflow.matchAll(/node (tests\/[\w-]+\.e2e\.cjs)/g)].map(m=>m[1]);assert.equal(e2es.at(-1),'tests/updates.e2e.cjs');assert.ok(e2es.includes('tests/production-size.e2e.cjs'));assert.ok(e2es.includes('tests/storyboard.e2e.cjs'));
  assert.match(workflow.slice(prepareIndex),/^node scripts\/release\.cjs prepare[^\r\n]+\r?\n\s+if \(\$LASTEXITCODE -ne 0\)/);
  const publishJob=workflow.split('\n  publish:')[1];assert.ok(publishJob);assert.match(publishJob,/actions\/setup-node@/);assert.doesNotMatch(publishJob,/npm\s+(?:ci|install)/);assert.match(publishJob,/run: node scripts\/release\.cjs/);
 });

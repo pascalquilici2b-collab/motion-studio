@@ -51,9 +51,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/production-size.e2e.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node tests/updates.e2e.cjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/storyboard.e2e.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/updates.e2e.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Préparer les téléchargements
         shell: pwsh
