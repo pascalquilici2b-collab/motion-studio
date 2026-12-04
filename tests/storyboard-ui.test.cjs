@@ -75,7 +75,7 @@ test('valid draft reopens without another paid preparation',async()=>{
 test('edited scenario is saved before creation with the returned version and stored options',async()=>{
  const h=harness(draft());await h.init();await h.open();h.edit('Reformulation complète','Reformulation entière revue.');h.edit('Titre du plan 1','Titre revu');h.edit('Durée du plan 1 · s','2.5');h.edit('Texte à l’écran · plan 1','Texte exact.');
  await h.button('Créer la vidéo').onclick();const save=h.calls.findIndex(c=>c.name==='storyboard-save'),run=h.calls.findIndex(c=>c.name==='assistant-run');assert.ok(save>=0&&run>save);assert.equal(h.items[0].content.scenes[0].screenText,'Texte exact.');assert.equal(h.items[0].content.scenes[0].duration,2.5);
- assert.deepEqual(h.calls[run].args,{revision:4,storyboardId:'draft-1',storyboardVersion:2});assert.equal(h.get('modalTitle').textContent,'Opérations');assert.equal(h.context.p.scenes[0].title,'Montage intact');
+ assert.deepEqual(h.calls[run].args,{revision:4,storyboardId:'draft-1',storyboardVersion:2,provider:'codex'});assert.equal(h.get('modalTitle').textContent,'Opérations');assert.equal(h.context.p.scenes[0].title,'Montage intact');
 });
 
 for(const state of ['error','cancelled'])test(`regeneration ${state} retains saved edits and never creates`,async()=>{
@@ -197,4 +197,10 @@ test('freshness cached for a routing save never hides a later creative change',a
  let h,stale=false;h=harness(draft(),{'storyboard-get':args=>({draft:structuredClone(h.items.find(d=>d.id===args.id)||h.items[0]),history:[],stale})});await h.init();await h.open();h.edit('Reformulation complète','Copie manuelle conservée.');
  h.context.p.revision++;h.context.p.brief='Une autre vidéo';stale=true;const checking=h.context.StoryboardUI.projectChanged();assert.equal(h.button('Créer la vidéo').disabled,true);await checking;
  assert.equal(h.button('Créer la vidéo').disabled,true);assert.equal(h.field('Reformulation complète').value,'Copie manuelle conservée.');
+});
+
+test('creation awaits account selection and uses the live provider over the proposal provider',async()=>{
+ const h=harness(draft()),gate=deferred();await h.init();await h.open();
+ h.context.AccountsUI={ready:()=>gate.promise};const creating=h.button('Créer la vidéo').onclick();await turn();assert.equal(h.calls.some(c=>c.name==='assistant-run'),false);
+ h.get('provider').value='local';gate.resolve();await creating;assert.equal(h.calls.find(c=>c.name==='assistant-run').args.provider,'local');assert.equal(h.items[0].options.provider,'codex');assert.equal(h.context.p.revision,4);
 });

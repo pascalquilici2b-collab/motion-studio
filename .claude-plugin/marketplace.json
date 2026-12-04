@@ -8,7 +8,7 @@
       "name": "motion-studio",
       "source": "./plugin",
       "description": "Un atelier et une bibliothèque commune de motion design",
-      "version": "0.9.0"
+      "version": "0.10.0"
     }
   ]
 }

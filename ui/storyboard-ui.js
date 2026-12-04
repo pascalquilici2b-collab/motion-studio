@@ -11,7 +11,7 @@
  function entry(){const b=$('storyboardBtn');if(b)b.hidden=!known&&jobs.assistant?.mode!=='storyboard';if($('generateBtn'))$('generateBtn').disabled=closing||!!operation||!!assistantBusy();}
  function assertLive(v){if(!live(v)||closing)throw obsolete;}
  function assertProject(a){if(p!==a.project||generation!==a.generation||p.revision!==a.revision||dirty||savePromise)throw Error('Le projet a changé ou n’a pas été enregistré. Rouvrez le scénario.');}
- async function checkpoint(v){const project=p,gen=generation;await refreshRouting(v);await flush();assertLive(v);if(p!==project||generation!==gen||dirty||savePromise)throw Error('Le projet n’a pas été enregistré. Vérifiez-le avant de continuer.');return {project,generation:gen,revision:p.revision};}
+ async function checkpoint(v){if(window.AccountsUI)await AccountsUI.ready();const project=p,gen=generation;await refreshRouting(v);await flush();assertLive(v);if(p!==project||generation!==gen||dirty||savePromise)throw Error('Le projet n’a pas été enregistré. Vérifiez-le avant de continuer.');return {project,generation:gen,revision:p.revision};}
  function adopt(packet){
   if(!packet||!Object.hasOwn(packet,'draft'))throw Error('Scénario indisponible.');
   const draft=packet.draft;known=known||!!draft;entry();if(!draft)return null;
@@ -173,7 +173,7 @@
    const w=v.work,packet=await api.call('storyboard-get',{id:w.draft.id});assertLive(v);assertProject(anchor);
    if(packet.stale){w.stale=true;throw Error('Le projet a changé. Régénérez le scénario avant de créer la vidéo.');}
    if(packet.draft?.version!==w.draft.version){w.conflict=true;throw Error('Le scénario a changé. Relisez sa dernière version.');}
-   const event=jobEvents,job=await api.call('assistant-run',{revision:p.revision,storyboardId:w.draft.id,storyboardVersion:w.draft.version});
+   const event=jobEvents,job=await api.call('assistant-run',{revision:p.revision,storyboardId:w.draft.id,storyboardVersion:w.draft.version,provider:$('provider').value});
    if(event===jobEvents)jobs.assistant=job;updateJobIndicator();if(live(v))showJobs();
   });
  }

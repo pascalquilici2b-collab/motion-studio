@@ -1,4 +1,4 @@
-# Motion Studio 0.9
+# Motion Studio 0.10
 
 ## Mises à jour
 
@@ -22,16 +22,26 @@ Chaque clip peut recevoir un titre et une légende. Image règle cadrage, zoom, 
 ## Son
 Le son d’origine d’un clip peut être réglé ou coupé. Un média audio ajoute une piste indépendante à la tête de lecture. Position, Entrée, Sortie, Vitesse, Volume et fondus restent réglables. Le film dure aussi longtemps que la séquence de plans ; les pistes dépassant sa fin sont coupées à l’export.
 
+## Connecter son assistant
+
+Le bouton en haut de l’atelier ouvre Claude, ChatGPT et IA locale. Choisissez un assistant, puis Se connecter. Si son client manque, Installer et se connecter télécharge le composant officiel pour Windows x64, puis lance la connexion. La progression suit le téléchargement et la vérification. Aucun compte n’est inclus dans l’installateur.
+
+La connexion Claude ou ChatGPT s’effectue dans votre navigateur, par le client officiel. Motion Studio affiche Connexion réussie seulement après sa confirmation. Ouvrir la connexion permet de revenir à la page ; Annuler arrête la tentative. Si Claude demande un code, un champ apparaît. Aucun mot de passe ni jeton de compte n’est enregistré dans les projets ou par Motion Studio. Les clients officiels conservent leurs propres connexions. Les modes clé API ou passerelle ne sont pas utilisés par ce menu.
+
+IA locale propose Ollama et LM Studio déjà installés et démarrés sur ce PC. Actualiser détecte leurs modèles ; choisissez-en un, puis Appliquer. Seules les adresses de boucle locale sont acceptées. Aucun modèle n’est téléchargé automatiquement. Le modèle reçoit le brief, le scénario, les extraits documentaires, les métadonnées des médias et les compétences sélectionnées en texte. Cette liaison ne lui transmet pas directement les images et ne lui donne pas accès aux fichiers. Un modèle capable de répondre en JSON structuré est nécessaire ; la qualité dépend du modèle et du PC. Un contexte local trop volumineux est signalé, sans changer de fournisseur.
+
+Le choix d’assistant et du modèle local est mémorisé sur ce PC. Changer d’assistant conserve montage, scénario, références et cases d’outils. Une création ou une connexion en cours doit être terminée ou annulée avant ce changement. Les comptes et quotas sont ceux de chaque utilisateur ; Motion Studio ne fournit pas un abonnement. Le bouton ChatGPT utilise Codex pour réaliser les créations locales.
+
 ## Créer avec les assistants
 Style ouvre huit directions visuelles : Éditorial, Papier découpé, Schéma technique, Typographie cinétique, Personnage, Pixel, Studio produit et Données. Automatique propose un style d’après les mots du brief ; un choix manuel reste prioritaire si la demande change. Consignes visuelles précise les contraintes. Appliquer la palette reste facultatif. Le choix, les notes et les couleurs suivent l’historique et le .motionpack.
 
-Ces directions guident la prochaine création de Claude ou Codex. Elles n’appliquent pas un filtre aux clips existants ; les cartes sont des repères graphiques, pas le résultat de votre film. Références ouvre les huit dépôts étudiés chez leurs auteurs. Aucun prompt, film, logiciel ou compte externe n’est téléchargé par cette fenêtre.
+Ces directions guident la prochaine création de l’assistant sélectionné. Elles n’appliquent pas un filtre aux clips existants ; les cartes sont des repères graphiques, pas le résultat de votre film. Références ouvre les huit dépôts étudiés chez leurs auteurs. Aucun prompt, film, logiciel ou compte externe n’est téléchargé par cette fenêtre.
 
 Décrire le projet dans Demande : une première sélection est proposée. Après reformulation, les scènes, mouvements, sons et références du scénario affinent cette sélection selon les moteurs vérifiés sur le PC. Les compléments facultatifs apparaissent en ambre avec un libellé et une raison en infobulle. Cocher/décocher librement ; les exceptions manuelles restent prioritaires. Ajouter ouvre le catalogue complet, compétences personnelles comprises. Le recalcul rétablit les choix automatiques. Les informations sont dans les boutons i. Importer une compétence charge un dossier contenant SKILL.md et ses références ; elle est stockée hors de l’application et survit aux mises à jour. Ses scripts ne sont pas exécutés automatiquement.
 
-Créer utilise l’assistant sélectionné : Claude Code avec Opus 5.5 explicite, ou Codex CLI avec le modèle par défaut du CLI. Auto choisit le film libre pour une demande d’animation sans médias ; Montage et Film libre restent sélectionnables. Essai utilise un effort medium, Final un effort high. Il lit les compétences sélectionnées et les miniatures, puis renvoie un montage structuré contrôlé par l’app. Les comptes et quotas restent personnels. Une erreur, un quota atteint ou une modification concurrente conserve le projet en cours. Le panneau Opérations suit la création et permet l’annulation. Le film libre crée une source HTML, la rend et ajoute le résultat comme nouveau plan ; les plans existants restent présents.
+Créer utilise l’assistant sélectionné : Claude Code avec Opus 5.5 explicite, ChatGPT via Codex avec le modèle par défaut du CLI, ou le modèle local choisi. Auto choisit le film libre pour une demande d’animation sans médias ; Montage et Film libre restent sélectionnables. Essai utilise un effort medium, Final un effort high. Il lit les compétences sélectionnées et les miniatures, puis renvoie un montage structuré contrôlé par l’app. Les comptes et quotas restent personnels. Une erreur, un quota atteint ou une modification concurrente conserve le projet en cours. Le panneau Opérations suit la création et permet l’annulation. Le film libre crée une source HTML, la rend et ajoute le résultat comme nouveau plan ; les plans existants restent présents.
 
-Assistant > Configurer le dossier relie le même projet à Claude Code et Codex par le plugin Motion Studio. Chaque personne connecte son propre compte. Le site web ChatGPT n’accède pas directement au programme local ; utiliser Codex ou un client compatible avec les connecteurs MCP locaux. Les assistants peuvent analyser les images des clips, importer des rendus externes et modifier le montage partagé.
+Comptes IA > Configurer un dossier relie le même projet à Claude Code et Codex par le plugin Motion Studio. Chaque personne connecte son propre compte. Le site web ChatGPT n’accède pas directement au programme local ; utiliser Codex ou un client compatible avec les connecteurs MCP locaux. Les assistants peuvent analyser les images des clips, importer des rendus externes et modifier le montage partagé.
 
 ## Partager et retrouver
 Les changements sont sauvegardés automatiquement et Historique conserve les versions précédentes. Partager crée un .motionpack avec le montage, les originaux et les fichiers de lecture. Ouvrir le charge sur un autre ordinateur sans dépendre des chemins d’origine. Les anciens fichiers .motion version 1 sont migrés. Les conflits sont refusés et le brouillon conservé avant rechargement.
@@ -76,7 +86,7 @@ Le bouton de traitement d’une vidéo propose Agrandir ×2. Il crée un nouveau
 
 ## Préparer une vidéo
 
-Décrivez la vidéo, choisissez Claude ou Codex puis cliquez sur Préparer. Le panneau Scénario présente la reformulation complète, la direction visuelle, le son et chaque scène avec sa durée, son mouvement et ses textes. Vous pouvez les modifier avant de créer.
+Décrivez la vidéo, choisissez votre assistant puis cliquez sur Préparer. Le panneau Scénario présente la reformulation complète, la direction visuelle, le son et chaque scène avec sa durée, son mouvement et ses textes. Vous pouvez les modifier avant de créer.
 
 Régénérer produit une nouvelle proposition ; un champ permet de préciser les ajustements souhaités. Les propositions précédentes sont conservées localement. Un échec ou une annulation garde le dernier scénario et la vidéo actuelle. Créer la vidéo lance seulement le scénario affiché et enregistré. Si le projet change entre-temps, régénérez son scénario.
 

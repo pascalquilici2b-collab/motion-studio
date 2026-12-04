@@ -1,6 +1,6 @@
 # Motion Studio
 
-Version 0.9 : importez des dossiers et ZIP mêlant médias et documents de référence. Les fichiers non exploitables sont ignorés. Le scénario reformulé et le PC guident la présélection des outils ; les compléments facultatifs apparaissent en ambre et les choix manuels restent prioritaires.
+Version 0.10 : connectez Claude ou ChatGPT depuis l’atelier, ou sélectionnez un modèle Ollama/LM Studio sur votre PC. Changez d’assistant en conservant le scénario, les médias et les outils sélectionnés. Les clients de connexion manquants s’installent depuis le menu.
 
 Application Windows de montage et de motion design, commune à Claude Code et Codex.
 
@@ -13,7 +13,7 @@ La version 0.5 a ajouté huit directions visuelles pour Claude et Codex, des con
 ## Installer
 1. Télécharger **[Motion-Studio-Setup.exe](https://github.com/pascalquilici2b-collab/motion-studio/releases/latest/download/Motion-Studio-Setup.exe)**. Aucun compte GitHub n’est nécessaire.
 2. Lancer l’installateur. Les outils complémentaires peuvent être installés depuis son écran Atelier ou depuis l’application.
-3. Connecter son propre compte Claude Code ou Codex, puis utiliser Assistant → Configurer le dossier.
+3. Ouvrir le menu des comptes en haut, choisir Claude, ChatGPT ou IA locale, puis se connecter.
 
 Les projets et médias sont conservés dans le profil Windows lors d’une mise à jour. Les modèles génératifs ComfyUI restent à choisir. L’installateur n’est pas signé. Aucun compte n’est inclus.
 

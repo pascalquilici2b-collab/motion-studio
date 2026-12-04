@@ -42,7 +42,7 @@ function validate(content,project){
 }
 function options(value={}){
  const out={provider:value.provider||'claude',mode:value.mode||'auto',effort:value.effort||'high',settings:Timing.options(value.settings||{})};
- if(!['claude','codex'].includes(out.provider)||!['auto','html','edit'].includes(out.mode)||!['low','medium','high'].includes(out.effort))throw Error('Réglages de création invalides.');
+ if(!['claude','codex','local'].includes(out.provider)||!['auto','html','edit'].includes(out.mode)||!['low','medium','high'].includes(out.effort))throw Error('Réglages de création invalides.');
  return out;
 }
 class Storyboards{

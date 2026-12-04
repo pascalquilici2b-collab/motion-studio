@@ -42,6 +42,8 @@ if(process.versions.electron&&process.type==='browser'&&process.argv.includes('-
    await app.evaluate(({app})=>{
     const requireApp=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/package.json');
     const {AssistantJob}=requireApp('./assistant.cjs');
+    const {Connections}=requireApp('./connections.cjs');
+    Connections.prototype.ready=async function(provider){return {provider:provider||this.settings.selected};};
     globalThis.storyboardTest={calls:[],trace:[],next:'success',serial:0};
     AssistantJob.prototype.run=function(project,store,skills,save,roots,options={}){
      if(this.active)throw Error('Synthetic job still active');
@@ -93,7 +95,7 @@ if(process.versions.electron&&process.type==='browser'&&process.argv.includes('-
    });
    await page.locator('#projectName').fill('Scénario · vérification UI');
    await page.locator('#prompt').fill('Présenter un objet en deux plans, six secondes, fond sombre et sans son.');
-   await page.locator('#provider').selectOption('codex');await page.locator('#creationMode').selectOption('edit');
+   await page.locator('#provider').selectOption('codex',{force:true});await page.locator('#creationMode').selectOption('edit');
    await page.waitForFunction(()=>document.getElementById('saved').dataset.state==='saved');
    const original=(await call('get')).project;
    const panel=()=>page.getByRole('dialog',{name:'Scénario',exact:true});

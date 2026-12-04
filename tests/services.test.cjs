@@ -273,6 +273,9 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
     './documents.cjs': {Documents:class {constructor(){this.assets=new Map();}list(){return [];}get(id){throw Error('Missing document '+id);}context(){return []}}},
     './intake.cjs': {Intake:class {constructor(root,store){this.store=store;h.intake=this;}get job(){return this.store.job;}import(paths){return this.store.import(paths);}cancel(){this.store.cancel();}}},
     './recommendations.cjs': {recommend:({project,hardware})=>require('../hardware.cjs').route(require('../core.cjs').plan(project.brief),project.brief,hardware)},
+    './assistant-accounts.cjs': {Accounts:class {}},
+    './local-assistant.cjs': {},
+    './connections.cjs': {Connections:class {constructor(){this.settings={selected:'claude'};h.connections=this;}busy(){return false;}async ready(provider){return {provider};}async close(){}async status(){return {};}emit(){}}},
     './production.cjs': {Production}, './assistant.cjs': {AssistantJob}, './catalog.cjs': {Catalog},
     './updates.cjs': {Updater, Updates: Updater, createElectronUpdater: (...args) => {h.updaterFactoryArgs = args; return new EventEmitter();}},
     './archive.cjs': archives, './audio-render.cjs': {mix: async (_input, output) => seed(output, 'MIXED')},
@@ -877,6 +880,19 @@ async function refusesUpdate(h) {
   assert.equal(updateInstalls(h).length, count);
   assert.equal(h.updater.isInstalling, false);
 }
+
+test('update boundary: pending account verification retains its IPC reservation',async()=>{
+ const h=await harness({realUpdates:true});await h.readyUpdate();const gate=deferred();h.connections.status=()=>gate.promise;
+ const pending=h.ipc('account-status',{refresh:true});await tick();await refusesUpdate(h);
+ gate.resolve({selected:'claude',providers:{}});await pending;await h.ipc('update-install',{revision:h.project().revision});assert.equal(updateInstalls(h).length,1);
+});
+test('account actions are available only to the trusted editor, never the assistant HTTP bridge',async()=>{
+ const h=await harness();
+ for(const name of ['account-status','account-select','account-login','account-install','account-cancel','account-open-login','account-code','account-local','account-models']){
+  await assert.rejects(h.ipc(name,{provider:'claude'},{}),/Source invalide/);
+  const response=await h.http(name,{provider:'claude'});assert.equal(response.status,400,name);
+ }
+});
 
 test('update boundary: real wrapper publishes app-update events and never installs during check/download/cancel', async () => {
   const h = await harness({realUpdates: true});

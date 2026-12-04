@@ -1,7 +1,7 @@
 {
   "name": "motion-studio",
   "productName": "Motion Studio",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Atelier local de motion design et bibliothèque unifiée de compétences",
   "author": "CDINNOV",
   "private": true,
@@ -58,7 +58,6 @@
       "toolbox.cjs",
       "tool-actions.cjs",
       "vendor/**",
-      "assistant-providers.cjs",
       "synth-worker.cjs",
       "video-process.cjs",
       "hardware.cjs",
@@ -68,7 +67,11 @@
       "documents.cjs",
       "document-worker.cjs",
       "intake.cjs",
-      "recommendations.cjs"
+      "recommendations.cjs",
+      "connections.cjs",
+      "assistant-accounts.cjs",
+      "local-assistant.cjs",
+      "accounts-install.cjs"
     ],
     "asarUnpack": [
       "node_modules/ffmpeg-static/**",
@@ -96,7 +99,8 @@
       "HARDWARE.md",
       "provision-progress.ps1",
       "provision-ui.ps1",
-      "INSTALLATION.md"
+      "INSTALLATION.md",
+      "install-assistant.ps1"
     ],
     "win": {
       "target": "nsis",

@@ -4,11 +4,13 @@ const {validate,validateMedia}=require('./core.cjs');
 const Creative=require('./creative.cjs');
 const {StringDecoder}=require('node:string_decoder');
 const MAX_RUNTIME_MS=10*60*1000, STOP_GRACE_MS=1000, MAX_OUTPUT_BYTES=10000000, MAX_HTML_BYTES=2000000;
-const PROVIDERS={claude:{label:'Claude',client:'Claude Code'},codex:{label:'Codex',client:'Codex CLI'}};
+const PROVIDERS={claude:{label:'Claude',client:'Claude Code'},codex:{label:'ChatGPT',client:'Codex CLI'},local:{label:'IA locale',client:'IA locale'}};
 function executable(provider='claude'){
  if(!Object.hasOwn(PROVIDERS,provider))throw Error('Fournisseur assistant invalide');
+ if(provider==='local')throw Error('Une IA locale ne nécessite pas de client de connexion.');
  const local=path.join(process.env.USERPROFILE||'','.local','bin',provider+'.exe');
  if(fs.existsSync(local))return local;
+ const managed=managedExecutable(provider);if(managed)return managed;
  const found=spawnSync('where.exe',provider==='claude'?['claude.exe']:['codex.cmd','codex.exe'],{encoding:'utf8',windowsHide:true,shell:false,timeout:5000});
  for(const value of (found.stdout||'').trim().split(/\r?\n/)){
   if(!value||!path.isAbsolute(value)||!fs.existsSync(value))continue;
@@ -29,6 +31,29 @@ function executable(provider='claude'){
   }
  }
  throw Error(PROVIDERS[provider].client+' est absent. Installez-le et connectez votre compte, ou utilisez votre assistant connecté.');
+}
+function managedExecutable(provider){
+ if(!['claude','codex'].includes(provider)||!process.env.LOCALAPPDATA)return null;
+ const root=path.resolve(process.env.LOCALAPPDATA,'MotionStudio','assistants',provider);
+ try{
+  const receipt=JSON.parse(fs.readFileSync(path.join(root,'installation.json'),'utf8'));
+  if(receipt.provider!==provider||typeof receipt.executable!=='string'||path.isAbsolute(receipt.executable))return null;
+  const file=path.resolve(root,receipt.executable),rel=path.relative(root,file);
+  if(rel.startsWith('..')||path.isAbsolute(rel)||!file.toLowerCase().endsWith(path.sep+provider+'.exe'))return null;
+  const real=fs.realpathSync(file),boundary=fs.realpathSync(root),relative=path.relative(boundary,real);
+  if(relative.startsWith('..')||path.isAbsolute(relative)||!fs.statSync(real).isFile())return null;
+  return real;
+ }catch{return null;}
+}
+function inlineSkills(skills,roots){
+ const safeRoots=roots.map(r=>fs.realpathSync(r));let remaining=96*1024;
+ return skills.map(s=>{
+  const file=fs.realpathSync(s.file);if(!safeRoots.some(root=>{const rel=path.relative(root,file);return rel&&!rel.startsWith('..')&&!path.isAbsolute(rel)}))throw Error('Compétence locale hors du catalogue.');
+  const stat=fs.statSync(file);if(!stat.isFile()||stat.size>2*1024*1024)throw Error('Compétence locale trop volumineuse.');
+  const bytes=Math.max(0,Math.min(16*1024,remaining)),fd=fs.openSync(file,'r'),buffer=Buffer.alloc(bytes);let n;
+  try{n=fs.readSync(fd,buffer,0,bytes,0)}finally{fs.closeSync(fd)}remaining-=n;
+  return {id:s.id,name:s.name,instructions:buffer.subarray(0,n).toString('utf8'),truncated:stat.size>n};
+ });
 }
 function parseJSON(text){return JSON.parse(text.trim().replace(/^\uFEFF/,'').replace(/^\x60\x60\x60(?:json)?\s*/,'').replace(/\x60\x60\x60$/,''))}
 function errorText(value){
@@ -128,7 +153,7 @@ class AssistantJob{
   // A terminal result does not prove that the OS has stopped its process.
   if(this.active)throw Error('L’arrêt du précédent processus ou traitement n’est pas encore confirmé.');
   if(!options||typeof options!=='object'||Array.isArray(options))throw Error('Options assistant invalides');
-  const {provider='claude',effort='high',mode='edit',contract='',onArtifact,onStoryboard,hardwareContext=null,planContext=null,approvedStoryboard=null,documentsContext=[]}=options;
+  const {provider='claude',effort='high',mode='edit',contract='',onArtifact,onStoryboard,hardwareContext=null,planContext=null,approvedStoryboard=null,documentsContext=[],localConfig=null}=options;
   if(!Object.hasOwn(PROVIDERS,provider))throw Error('Fournisseur assistant invalide');
   if(!['medium','high'].includes(effort))throw Error('Effort assistant invalide');
   if(!['edit','html','storyboard'].includes(mode))throw Error('Mode assistant invalide');
@@ -140,15 +165,15 @@ class AssistantJob{
   for(const [name,value] of Object.entries({planContext,approvedStoryboard}))if(value!==null&&(typeof value!=='object'||Array.isArray(value)))throw Error(name+' doit être un objet.');
   const planning=structuredClone(planContext),approved=structuredClone(approvedStoryboard);
   const {label,client}=PROVIDERS[provider];
-  const binary=executable(provider),snapshot=structuredClone(project),cwd=path.join(this.root,'assistant');
+  const binary=provider==='local'?null:executable(provider),snapshot=structuredClone(project),cwd=path.join(this.root,'assistant');
   fs.mkdirSync(cwd,{recursive:true});
-  const job=this.job={id:crypto.randomUUID(),name:(mode==='html'?'Création HTML':mode==='storyboard'?'Préparation du storyboard':'Création du montage')+' · '+label,state:'running',progress:0,provider,mode,effort,model:provider==='claude'?'claude-opus-5-5':null,revision:snapshot.revision};
-  const active=this.active={child:null,closed:false,finished:false,pendingArtifact:false,deadline:null,stopTimer:null,dir:null,controller:new AbortController()};
+  const job=this.job={id:crypto.randomUUID(),name:(mode==='html'?'Création HTML':mode==='storyboard'?'Préparation du storyboard':'Création du montage')+' · '+label,state:'running',progress:0,provider,mode,effort,model:provider==='claude'?'claude-opus-5-5':provider==='local'?localConfig?.model||null:null,revision:snapshot.revision};
+  const active=this.active={child:null,closed:false,finished:false,pendingArtifact:false,pendingRequest:false,deadline:null,stopTimer:null,dir:null,controller:new AbortController()};
   const stdout=new StringDecoder('utf8'),stderr=new StringDecoder('utf8');
   let out='',err='',bytes=0;
   const emit=()=>{try{this.notify({type:'assistant',job:{...job}})}catch{/* A UI observer must not orphan the child. */}};
   const release=()=>{
-   if(!active.finished||active.pendingArtifact||(active.child&&!active.closed))return;
+   if(!active.finished||active.pendingArtifact||active.pendingRequest||(active.child&&!active.closed))return;
    clearTimeout(active.stopTimer);active.stopTimer=null;
    if(active.dir){try{fs.rmSync(active.dir,{recursive:true,force:true})}catch{/* Best effort, only this run's private directory. */}active.dir=null}
    if(this.active===active)this.active=null;
@@ -223,10 +248,16 @@ class AssistantJob{
   try{
    if(active.finished)return job;
    const assets=snapshot.media.map(id=>{const a=store.get(id);return {id,name:a.name,kind:a.kind,duration:a.duration,width:a.width,height:a.height,audio:!!a.audio,thumbnail:a.thumbnail?store.file(id,'thumb'):null}});
-   const context=JSON.stringify({request:snapshot.brief,project:snapshot,creativeDirection:Creative.context(snapshot),hardware:hardwareContext,media:assets,documents:documentsContext,skills,...(mode==='html'?{contract}:{}),...(planning!==null?{planContext:planning}:{}),...(mode!=='storyboard'&&approved!==null?{approvedStoryboard:approved}:{})},null,2);
+   const context=JSON.stringify({request:snapshot.brief,project:snapshot,creativeDirection:Creative.context(snapshot),hardware:hardwareContext,media:assets,documents:documentsContext,skills:provider==='local'?inlineSkills(skills,pluginRoots):skills,...(mode==='html'?{contract}:{}),...(planning!==null?{planContext:planning}:{}),...(mode!=='storyboard'&&approved!==null?{approvedStoryboard:approved}:{})},null,2);
    const system=(mode==='storyboard'?STORYBOARD_SYSTEM:mode==='html'?HTML_SYSTEM:SYSTEM)+'\n'+DOCUMENTS_SYSTEM+(mode!=='storyboard'&&approved!==null?'\n'+APPROVED_STORYBOARD_SYSTEM:'');
    const score={type:'array',maxItems:4096,items:{type:'object',required:['midi','frame','durationFrames','gain'],properties:{midi:{type:'integer',minimum:0,maximum:127},frame:{type:'integer',minimum:0},durationFrames:{type:'integer',minimum:1},gain:{type:'number',minimum:0,maximum:1}},additionalProperties:false}};
    const schema=mode==='storyboard'?STORYBOARD_SCHEMA:{type:'object',required:[mode==='html'?'html':'project','note'],properties:mode==='html'?{html:{type:'string',maxLength:MAX_HTML_BYTES},note:{type:'string'},score}:{project:{type:'object'},note:{type:'string'}},additionalProperties:false};
+   if(provider==='local'){
+    const client=require('./local-assistant.cjs'),config=client.normalizeConfig(localConfig);
+    active.pendingRequest=true;active.deadline=setTimeout(()=>finish(Error('Délai maximal de création dépassé (10 minutes). Le projet est conservé.'),false,false),MAX_RUNTIME_MS);active.deadline.unref?.();
+    void (async()=>{try{const data=await client.generate({config,system:system+'\nLes compétences sont incluses dans le contexte. Tu ne peux pas lire les chemins de fichiers. Utilise uniquement le contexte fourni et ne prétends pas avoir exécuté les outils. Les compétences marquées truncated ne sont que des extraits.',context:JSON.parse(context),schema,signal:active.controller.signal});if(!active.finished)accept(data);}catch(e){if(!active.finished)finish(e);}finally{active.pendingRequest=false;release();}})();
+    return job;
+   }
    let args,prompt=context,lastMessage;
    if(provider==='claude'){
     args=['-p','--model','claude-opus-5-5','--effort',effort,'--restricted','--strict-mcp-config','--tools','Read','--allowedTools','Read','--add-dir',store.root,...pluginRoots.flatMap(dir=>['--add-dir',dir]),'--output-format','json','--json-schema',JSON.stringify(schema),'--no-session-persistence','--disable-slash-commands','--system-prompt',system];
@@ -271,4 +302,4 @@ class AssistantJob{
   return job;
  }
 }
-module.exports={AssistantJob,executable};
+module.exports={AssistantJob,executable,managedExecutable,inlineSkills};

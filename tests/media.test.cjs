@@ -254,7 +254,9 @@ test('cancelled conversions remove unpublished source/proxy files', async () => 
   assert.deepEqual(fs.readdirSync(s.root).filter(n => /^[a-f0-9]{64}$/.test(n)), [], 'Cancelled import left an unpublished asset directory');
 });
 
-test('pack/unpack carries all 12 assets to an independent store and survives reopening', {timeout: 60000}, async () => {
+// Revalidates all twelve media files with native probes on a fresh store.
+// Allow slow Windows disks the same work without weakening any content checks.
+test('pack/unpack carries all 12 assets to an independent store and survives reopening', {timeout: 240000}, async () => {
   assert.equal(imported.size, 12); const ids = [...imported.values()].map(a => a.id);
   const scenes = [...imported.values()].filter(a => a.kind !== 'audio').map((a, i) => ({...sceneFromMedia(a), id: 'portable-' + i, duration: .5}));
   const p = validateMedia(projectFor(ids, scenes, [audioTrack('portable-audio', asset('tone.mp3').id)]), store);

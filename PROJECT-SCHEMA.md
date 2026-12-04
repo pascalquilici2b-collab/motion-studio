@@ -43,3 +43,9 @@ La validation ne déclenche aucun rendu. Depuis le panneau Scénario, Créer la 
 Un .motionpack contenant des références utilise un manifeste version 2 ; la lecture des manifestes version 1 reste prise en charge. Originaux et extraits sont contrôlés avant publication dans la bibliothèque locale.
 
 `studio_plan` retourne required, optional, reasons, source et toolSuggestions à partir du scénario courant, du brief et du diagnostic matériel. La méthode est un classement déterministe du catalogue, pas une mesure de confiance d’un modèle. Le matériel reste hors du projet partagé. Les exceptions moduleOverrides continuent à primer. Un changement de compétences ne périme plus un scénario ; toute modification de contenu, médias ou références garde la protection contre un scénario devenu obsolète. La révision actuelle reste obligatoire pour enregistrer ou créer.
+
+## Comptes et modèles (0.10)
+
+Les préférences du poste sont conservées dans assistant-settings.json, hors du projet : version 1, selected (claude/codex/local), local (engine ollama/lmstudio, url de boucle locale, model). Aucun identifiant de connexion n’y figure. assistant-accounts.cjs délègue la connexion aux CLI officiels ; connections.cjs contrôle le choix, le statut et les opérations concurrentes. Ces actions sont réservées à l’interface locale, pas au pont des assistants.
+
+L’option provider des scénarios accepte local. Un assistant-run explicite peut choisir un autre fournisseur que celui du scénario enregistré tout en conservant exactement le contenu approuvé. Sans provider explicite, un scénario conserve son fournisseur enregistré. Le modèle local est figé au démarrage de la création. Tous les fournisseurs passent par la même validation du montage, des scénarios et des films libres. Le client local ne lance aucun outil et ne lit aucun chemin fourni par le modèle.

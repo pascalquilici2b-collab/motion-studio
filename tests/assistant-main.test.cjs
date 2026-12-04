@@ -23,14 +23,15 @@ function harness(){
  }},{filename:'storyboard.cjs',timeout:10000});
  const storyboards=new module.exports.Storyboards(root),project=core.initial();project.brief='Présenter notre atelier';project.revision=7;project.modules=['quality'];
  const hardware={scan:async()=>({profile:{}})},assistant={job:null,active:null,run(...args){calls.push(args);return this.job={state:'running'};},cancel(){this.job={state:'cancelled'};}};
- const globals={project,root,fs:disk,path,crypto,structuredClone,AbortController,assistant,assistantPreparation:null,hardware,storyboards,intake:null,documents:{get:id=>({id}),list:()=>[],context:ids=>ids.map(id=>({id,name:'brief.txt',text:'Notre identité est orange.'}))},selectedRoute:()=>({required:['quality'],optional:[]}),
+ const connections={settings:{selected:'claude'},ready:async provider=>({provider})};
+ const globals={project,root,fs:disk,path,crypto,structuredClone,AbortController,assistant,connections,assistantPreparation:null,hardware,storyboards,intake:null,documents:{get:id=>({id}),list:()=>[],context:ids=>ids.map(id=>({id,name:'brief.txt',text:'Notre identité est orange.'}))},selectedRoute:()=>({required:['quality'],optional:[]}),
   store:{get(){throw Error('No media in fixture');}},validate:core.validate,validateMedia:core.validateMedia,validateDocuments:core.validateDocuments,Timing,atomic,send:event=>events.push(clone(event)),
   catalog:()=>[{id:'quality',name:'Qualité'}],skillCatalog:{root:path.join(root,'skills'),file:s=>path.join(root,s.id,'SKILL.md')},resources:()=>root,
   plan:()=>({}),HardwareProfile:{context:()=>({})},studio:{assistantOptions:data=>({...data,onArtifact:async()=>{throw Error('Unexpected render');}})},
   require(name){assert.equal(name,'./storyboard.cjs');return module.exports;}
  };
  vm.runInNewContext(section('function save(', '\nfunction render(')+'\n'+section('async function dispatchAction(', '\nasync function serve(')+'\n;globalThis.qa={action:dispatchAction,save,project:()=>project};',globals,{filename:'main.cjs (isolated dispatcher)',timeout:10000});
- return {root,files,events,calls,hardware,assistant,storyboards,project:()=>clone(globals.qa.project()),action:globals.qa.action,save:globals.qa.save};
+ return {root,files,events,calls,hardware,assistant,connections,storyboards,project:()=>clone(globals.qa.project()),action:globals.qa.action,save:globals.qa.save};
 }
 
 test('main assistant: stale launch fails before hardware or CLI and selected skills use a detached snapshot',async()=>{
@@ -97,4 +98,19 @@ test('main assistant forwards only the selected reference documents to the model
  const h=harness(),p=h.project();p.documents=['a'.repeat(64)];h.save(p,p.revision);
  await h.action('assistant-plan',{revision:h.project().revision,provider:'codex'});
  assert.deepEqual(clone(h.calls[0][5].documentsContext),[{id:'a'.repeat(64),name:'brief.txt',text:'Notre identité est orange.'}]);
+});
+
+
+test('account readiness is required and a provider can change after storyboard preparation',async()=>{
+ const h=harness(),p=h.project(),draft=h.storyboards.create(proposal(),p,p,{provider:'claude',mode:'edit',effort:'high'});
+ h.connections.ready=async provider=>{assert.equal(provider,'codex');return {provider};};
+ await h.action('assistant-run',{revision:p.revision,storyboardId:draft.id,storyboardVersion:draft.version,provider:'codex'});
+ assert.equal(h.calls[0][5].provider,'codex');assert.deepEqual(clone(h.calls[0][5].approvedStoryboard),proposal());assert.deepEqual(h.project(),p);
+});
+
+test('disconnected account never starts generation and local selection carries its explicit model',async()=>{
+ const h=harness(),p=h.project();h.connections.ready=async()=>{throw Error('Connectez votre compte');};
+ await assert.rejects(h.action('assistant-plan',{revision:p.revision,provider:'claude'}),/Connectez/);assert.equal(h.calls.length,0);assert.deepEqual(h.project(),p);
+ h.connections.settings.selected='local';h.connections.ready=async provider=>({provider,localConfig:{engine:'ollama',url:'http://127.0.0.1:11434',model:'fixture'}});
+ await h.action('assistant-plan',{revision:p.revision});assert.equal(h.calls[0][5].provider,'local');assert.equal(h.calls[0][5].localConfig.model,'fixture');
 });
