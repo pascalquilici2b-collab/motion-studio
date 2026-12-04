@@ -24,15 +24,24 @@ function harness(){
  const storyboards=new module.exports.Storyboards(root),project=core.initial();project.brief='Présenter notre atelier';project.revision=7;project.modules=['quality'];
  const hardware={scan:async()=>({profile:{}})},assistant={job:null,active:null,run(...args){calls.push(args);return this.job={state:'running'};},cancel(){this.job={state:'cancelled'};}};
  const connections={settings:{selected:'claude'},ready:async provider=>({provider})};
- const globals={project,root,fs:disk,path,crypto,structuredClone,AbortController,assistant,connections,assistantPreparation:null,hardware,storyboards,intake:null,documents:{get:id=>({id}),list:()=>[],context:ids=>ids.map(id=>({id,name:'brief.txt',text:'Notre identité est orange.'}))},selectedRoute:()=>({required:['quality'],optional:[]}),
+ const globals={project,root,fs:disk,path,crypto,structuredClone,AbortController,assistant,connections,assistantPreparation:null,documentPageTask:null,hardware,storyboards,intake:null,documents:{get:id=>({id}),list:()=>[],context:ids=>ids.map(id=>({id,name:'brief.txt',text:'Notre identité est orange.'}))},selectedRoute:()=>({required:['quality'],optional:[]}),
   store:{get(){throw Error('No media in fixture');}},validate:core.validate,validateMedia:core.validateMedia,validateDocuments:core.validateDocuments,Timing,atomic,send:event=>events.push(clone(event)),
   catalog:()=>[{id:'quality',name:'Qualité'}],skillCatalog:{root:path.join(root,'skills'),file:s=>path.join(root,s.id,'SKILL.md')},resources:()=>root,
   plan:()=>({}),HardwareProfile:{context:()=>({})},studio:{assistantOptions:data=>({...data,onArtifact:async()=>{throw Error('Unexpected render');}})},
   require(name){assert.equal(name,'./storyboard.cjs');return module.exports;}
  };
- vm.runInNewContext(section('function save(', '\nfunction render(')+'\n'+section('async function dispatchAction(', '\nasync function serve(')+'\n;globalThis.qa={action:dispatchAction,save,project:()=>project};',globals,{filename:'main.cjs (isolated dispatcher)',timeout:10000});
- return {root,files,events,calls,hardware,assistant,connections,storyboards,project:()=>clone(globals.qa.project()),action:globals.qa.action,save:globals.qa.save};
+ vm.runInNewContext(section('function importBusy(', '\nfunction selectedRoute(')+'\n'+section('function save(', '\nfunction render(')+'\n'+section('async function dispatchAction(', '\nasync function serve(')+'\n;globalThis.qa={action:dispatchAction,save,project:()=>project};',globals,{filename:'main.cjs (isolated dispatcher)',timeout:10000});
+ return {root,files,events,calls,hardware,assistant,connections,storyboards,setDocumentPageTask:task=>{globals.documentPageTask=task;},project:()=>clone(globals.qa.project()),action:globals.qa.action,save:globals.qa.save};
 }
+
+test('main assistant waits for document page insertion before planning or generation',async()=>{
+ const h=harness();let scans=0;h.hardware.scan=async()=>{scans++;return {};};
+ h.setDocumentPageTask({job:{state:'running'}});
+ for(const name of ['assistant-plan','assistant-run'])await assert.rejects(h.action(name,{revision:7}),/import est en cours/);
+ assert.equal(scans,0);assert.equal(h.calls.length,0);
+ h.setDocumentPageTask(null);await h.action('assistant-plan',{revision:7});
+ assert.equal(scans,1);assert.equal(h.calls.length,1);
+});
 
 test('main assistant: stale launch fails before hardware or CLI and selected skills use a detached snapshot',async()=>{
  const h=harness();let scans=0;h.hardware.scan=async()=>{scans++;return {};};
