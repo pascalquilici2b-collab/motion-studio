@@ -1,4 +1,4 @@
-# Motion Studio 0.10
+# Motion Studio 0.11
 
 ## Mises à jour
 
@@ -12,7 +12,7 @@ Les versions 0.6 et précédentes doivent installer une première fois la versio
 Installer Motion-Studio-Setup.exe depuis la dernière version GitHub sur Windows x64. L’application inclut les moteurs de lecture, conversion, HEIC et export ; aucun FFmpeg système n’est requis. Ouvrir Motion Studio depuis le bureau.
 
 ## Importer et monter
-Importer propose Fichiers ou Dossier. Le glisser-déposer accepte aussi les dossiers et ZIP. Le studio parcourt le lot, range les vidéos, images et sons dans Médias et les documents lisibles dans Documents. Les fichiers sans lecteur adapté sont ignorés sans alerte bloquante ; leur nombre reste visible dans Opérations. Les originaux des fichiers retenus sont copiés et conservés. Une annulation garde les éléments déjà importés.
+Contexte et Montage disposent chacun de leur bouton Ajouter et acceptent des fichiers, dossiers et ZIP. Contexte conserve les documents, images, vidéos et sons qui guident la création ; ils ne deviennent pas des plans. Montage range les éléments utilisables dans Médias, Documents et Plans. Le glisser-déposer conserve la destination choisie au début de l’import. Les fichiers sans lecteur adapté sont ignorés sans alerte bloquante ; leur nombre reste visible dans Opérations. Les originaux des fichiers retenus sont copiés et conservés. Une annulation garde les éléments déjà importés.
 
 Le bouton + d’un média l’insère au montage. Les plans se déplacent par glisser-déposer ou avec Avant/Après. Scinder coupe à la tête de lecture. Entrée, Sortie et Vitesse règlent le segment utilisé sans modifier le fichier original. Images et plans de titre ont une durée libre. Le zoom de la timeline permet de travailler précisément. Les flèches parcourent les images et Espace lance/arrête la lecture lorsque le curseur n’est pas dans un champ.
 
@@ -94,6 +94,14 @@ Les scénarios restent dans le profil Windows, séparés du montage et des médi
 
 ## Documents de référence
 
-PDF, DOCX, PPTX, XLSX, ODT, TXT, Markdown, CSV, JSON, HTML et RTF disposent d’un lecteur de texte local. Le panneau Documents montre le texte effectivement extrait et permet de retirer une référence du projet sans supprimer son original de la bibliothèque. Les assistants reçoivent uniquement les références sélectionnées, avec des extraits bornés. Les PDF chiffrés ou scannés sans texte ne sont pas présentés comme lus ; cette version ne réalise pas d’OCR. Les macros, scripts et liens des documents ne sont pas exécutés.
+PDF, DOCX, PPTX, XLSX, ODT, TXT, Markdown, CSV, JSON, HTML et RTF disposent d’un lecteur de texte local. La section Contexte montre le texte effectivement extrait et permet de retirer une référence du projet sans supprimer son original de la bibliothèque. Les assistants reçoivent uniquement les références sélectionnées, avec des extraits bornés. Les PDF chiffrés ou scannés sans texte ne sont pas présentés comme lus ; cette version ne réalise pas d’OCR. Les macros, scripts et liens des documents ne sont pas exécutés.
 
 Les documents sélectionnés et leurs originaux suivent le partage .motionpack. Le contenu d’un document sert de référence, pas d’instruction pour installer un programme ou changer de modèle. Les ZIP ordinaires importent des éléments dans le projet courant ; Ouvrir reste réservé aux projets Motion Studio.
+
+## Contexte et éléments du montage
+
+Les documents déjà sélectionnés dans les anciennes versions restent dans Contexte. Les médias déjà importés restent dans Montage. Le même fichier peut avoir les deux rôles, uniquement après un ajout explicite. Ajouter aux médias ou Ajouter aux documents du montage conserve la référence dans Contexte.
+
+Dans Montage > Documents, une page PDF peut être ajoutée comme image avec sa mise en page. Pour les autres documents lisibles, un extrait de texte peut devenir un plan de titre éditable. Le choix de la page ou de l’extrait est explicite. Les pages sont rendues localement avec un grand côté limité à 2160 pixels ; les documents chiffrés ou pages illisibles sont signalés sans modifier le montage. Les PDF sans texte extrait peuvent néanmoins être insérés comme images.
+
+Un dossier ajouté est parcouru et ses fichiers retenus sont copiés : les modifications ultérieures du dossier d’origine ne sont pas synchronisées. Les originaux et leurs rôles suivent le partage .motionpack. Le contenu de contexte guide le sujet et le scénario ; il ne donne pas une autorisation d’insérer ses fichiers dans les plans.

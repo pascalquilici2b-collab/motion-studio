@@ -58,3 +58,12 @@ test('folder symlinks are skipped and cancellation before scanning makes no stag
  intake.import([f.input]);const job=await intake.promise;assert.equal(job.state,'done');assert.equal(job.documents.length,1);
  intake.import([f.input]);intake.cancel();const cancelled=await intake.promise;assert.equal(cancelled.state,'cancelled');assert.deepEqual(await fsp.readdir(intake.root),[]);
 });
+
+test('import destination is fixed for the whole mixed batch and rejects unknown targets',async t=>{
+ const f=await fixture(t);await fsp.writeFile(path.join(f.input,'brief.txt'),'Contexte');await fsp.writeFile(path.join(f.input,'voix.wav'),wav());
+ for(const destination of ['context','composition']){
+  const events=[],intake=new Intake(f.root,f.store,f.docs,e=>events.push(e)),options={destination};intake.import([f.input],options);options.destination=destination==='context'?'composition':'context';const job=await intake.promise;
+  assert.equal(job.destination,destination);assert.equal(job.documents.length,1);assert.equal(job.completed.length,1);assert.ok(events.every(e=>e.job.destination===destination));
+ }
+ const intake=new Intake(f.root,f.store,f.docs);assert.throws(()=>intake.import([f.input],{destination:'everything'}),/Destination/);assert.equal(intake.job,null);
+});

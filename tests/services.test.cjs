@@ -270,7 +270,8 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
     'node:string_decoder': require('node:string_decoder'), 'node:events': {EventEmitter, once}, 'node:stream': {Readable}, 'node:http': http,
     'node:child_process': {spawn}, electron,
     './media.cjs': {MediaStore, FF: () => 'QA_FFMPEG', extensions: ['mp4', 'png'], probe: async () => { throw Error('Unexpected real delivery probe'); }, run: async () => { throw Error('Unexpected encoder run'); }},
-    './documents.cjs': {Documents:class {constructor(){this.assets=new Map();}list(){return [];}get(id){throw Error('Missing document '+id);}context(){return []}}},
+    './documents.cjs': {Documents:class {constructor(){this.assets=new Map();h.documents=this;}list(){return [...this.assets.values()];}get(id){if(!this.assets.has(id))throw Error('Missing document '+id);return this.assets.get(id);}context(){return []}}},
+    './document-visuals.cjs': {renderDocumentPage:options=>h.renderDocumentPage(options)},
     './intake.cjs': {Intake:class {constructor(root,store){this.store=store;h.intake=this;}get job(){return this.store.job;}import(paths){return this.store.import(paths);}cancel(){this.store.cancel();}}},
     './recommendations.cjs': {recommend:({project,hardware})=>require('../hardware.cjs').route(require('../core.cjs').plan(project.brief),project.brief,hardware)},
     './assistant-accounts.cjs': {Accounts:class {}},
@@ -1130,4 +1131,27 @@ test('storyboard regeneration cancellation retains the prior proposal and is gua
  await assert.rejects(h.ipc('update-install',{revision:before.revision}),/opérations/);
  const [snapshot,,,,,planning]=h.assistantCalls[0],controller=new AbortController();controller.abort();await assert.rejects(planning.onStoryboard(storyboardContent(),snapshot,controller.signal),/annulée/);
  assert.equal((await h.ipc('storyboard-get')).draft.id,first.id);assert.deepEqual(h.project(),before);
+});
+
+async function prepareDocumentPage(h){
+ const id='d'.repeat(64);h.documents.assets.set(id,{id,name:'Campagne.pdf',format:'pdf'});const p=h.project();p.documents=[id];p.compositionDocuments=[id];await h.ipc('save',{project:p,revision:p.revision});
+ h.store.importOne=async(file,signal)=>{if(signal.aborted)throw Error('Ajout annulé');return h.store.get(IMAGE);};
+ h.renderDocumentPage=async options=>{h.pdfOptions=options;await h.pdfGate?.promise;if(options.signal.aborted)throw Error('Ajout annulé');h.seed(options.output,'PNG');return {file:options.output,page:options.page,pages:2};};
+ return id;
+}
+test('PDF page insertion requires an explicit montage document and exact revision',async()=>{
+ const h=await harness(),id=await prepareDocumentPage(h),before=h.project();
+ await assert.rejects(h.ipc('document-page',{id,page:1,expectedRevision:before.revision-1}),/changé/);assert.equal(h.pdfOptions,undefined);
+ await assert.rejects(h.ipc('document-page',{id,page:'../unsafe',expectedRevision:before.revision}),/page invalide/);assert.equal(h.pdfOptions,undefined);
+ const result=await h.ipc('document-page',{id,page:2,expectedRevision:before.revision});assert.equal(result.page,2);assert.equal(result.project.scenes.length,before.scenes.length+1);assert.equal(result.project.scenes.at(-1).transform.fit,'contain');assert.deepEqual(clone(result.project.documents),[id]);assert.deepEqual(clone(result.project.compositionDocuments),[id]);
+ const p=h.project();p.compositionDocuments=[];await h.ipc('save',{project:p,revision:p.revision});await assert.rejects(h.ipc('document-page',{id,page:1,expectedRevision:h.project().revision}),/documents du montage/);
+});
+test('a late PDF conversion cannot overwrite a concurrent edit and blocks update handoff',async()=>{
+ const h=await harness({realUpdates:true}),id=await prepareDocumentPage(h);await h.readyUpdate();h.pdfGate=deferred();const pending=observe(h.ipc('document-page',{id,page:1,expectedRevision:h.project().revision}));await tick();
+ assert.ok(h.pdfOptions);assert.equal((await h.ipc('get')).workJob.state,'running');assert.equal((await h.ipc('work-job')).id,(await h.ipc('get')).workJob.id);await assert.rejects(h.ipc('update-install',{revision:h.project().revision}),/opérations/);await assert.rejects(h.ipc('media-import',{paths:['C:/file.png'],destination:'context'}),/import/);
+ await h.edit();h.pdfGate.resolve();await pending.promise;assert.match(pending.error.message,/changé/);assert.equal(h.project().name,'Concurrent user edit');assert.equal(h.project().scenes.length,1);
+});
+test('PDF cancellation leaves the montage unchanged and is unavailable to the HTTP bridge',async()=>{
+ const h=await harness(),id=await prepareDocumentPage(h),before=h.project();const external=await h.http('document-page',{id,page:1,expectedRevision:before.revision});assert.equal(external.status,400);assert.equal(h.pdfOptions,undefined);
+ h.pdfGate=deferred();const pending=observe(h.ipc('document-page',{id,page:1,expectedRevision:before.revision}));await tick();await h.ipc('work-cancel');assert.equal(h.pdfOptions.signal.aborted,true);h.pdfGate.resolve();await pending.promise;assert.match(pending.error.message,/annulé/);assert.deepEqual(h.project(),before);
 });

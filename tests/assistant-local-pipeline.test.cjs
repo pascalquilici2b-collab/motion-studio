@@ -7,9 +7,10 @@ async function fixture(t){
  const server=http.createServer(async(req,res)=>{if(req.url==='/api/tags'){res.setHeader('content-type','application/json');return res.end(JSON.stringify({models:[{name:'fixture'}]}));}let raw='';for await(const chunk of req)raw+=chunk;requests.push(JSON.parse(raw));const send=()=>res.end(JSON.stringify({done:true,done_reason:'stop',message:{role:'assistant',content:JSON.stringify(reply)}}));pending=send;if(!hold)send();});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const runner=new AssistantJob(root,()=>{});let saves=0;
  const config={engine:'ollama',url:'http://127.0.0.1:'+server.address().port,model:'fixture'};
- const run=options=>runner.run(project,{root,get(){throw Error('No media expected');}},[],next=>{saves++;return {...next,revision:1};},[],{provider:'local',localConfig:config,...options});
+ const assets=new Map();let saved;
+ const run=options=>runner.run(project,{root,get(id){if(!assets.has(id))throw Error('No media expected');return assets.get(id);},file(id){return path.join(root,id+'.jpg');}},[],next=>{saves++;saved=next;return {...next,revision:1};},[],{provider:'local',localConfig:config,...options});
  t.after(async()=>{runner.cancel();server.closeAllConnections();await new Promise(r=>server.close(r));const real=await fs.realpath(root);assert.equal(path.dirname(real),await fs.realpath(os.tmpdir()));assert.ok(path.basename(real).startsWith('motion-local-pipeline-'));await fs.rm(real,{recursive:true,force:true});});
- return {root,project,runner,run,requests,get saves(){return saves;},set reply(v){reply=v;},set hold(v){hold=v;},respond:()=>pending()};
+ return {root,project,runner,run,requests,assets,get saved(){return saved;},get saves(){return saves;},set reply(v){reply=v;},set hold(v){hold=v;},respond:()=>pending()};
 }
 test('local edit uses the shared validator and preserves brief and manual skills',async t=>{
  const h=await fixture(t);h.project.brief='Conserver';h.project.moduleOverrides={};h.reply={project:{...h.project,brief:'Replace',scenes:h.project.scenes},note:'Montage'};
@@ -39,4 +40,17 @@ test('managed native clients require an in-root receipt and provider binary',asy
  await fs.writeFile(receipt,JSON.stringify({provider:'claude',executable:'claude.exe'}));assert.equal(await fs.realpath(managedExecutable('claude')),await fs.realpath(path.join(root,'claude.exe')));
  await fs.writeFile(receipt,JSON.stringify({provider:'claude',executable:'../claude.exe'}));assert.equal(managedExecutable('claude'),null);
  await fs.writeFile(receipt,JSON.stringify({provider:'codex',executable:'claude.exe'}));assert.equal(managedExecutable('claude'),null);
+});
+
+test('reference media informs the assistant without becoming an editable source and roles survive its answer',async t=>{
+ const h=await fixture(t),id='a'.repeat(64),doc='d'.repeat(64);h.assets.set(id,{id,name:'Référence.png',kind:'image',width:320,height:180});h.project.contextMedia=[id];h.project.documents=[doc];h.project.compositionDocuments=[];
+ h.reply={project:{...h.project,contextMedia:[],documents:[],compositionDocuments:[doc]},note:'Contexte lu'};
+ h.run({mode:'edit',documentsContext:[{id:doc,text:'Objectif de la campagne'}]});await wait(()=>!h.runner.active);
+ assert.equal(h.runner.job.state,'done');assert.deepEqual(h.saved.contextMedia,[id]);assert.deepEqual(h.saved.documents,[doc]);assert.deepEqual(h.saved.compositionDocuments,[]);assert.deepEqual(h.saved.media,[]);
+ const request=JSON.parse(h.requests[0].messages.find(m=>m.role==='user').content);assert.deepEqual(request.media,[]);assert.equal(request.contextMedia[0].id,id);assert.equal(request.contextMedia[0].usage,'context-only');
+});
+test('a generated plan cannot place context-only media in the montage',async t=>{
+ const h=await fixture(t),id='b'.repeat(64);h.assets.set(id,{id,name:'Contexte.png',kind:'image',width:320,height:180});h.project.contextMedia=[id];
+ h.reply={project:{...h.project,media:[id],scenes:[{...h.project.scenes[0],kind:'media',style:'media',sourceId:id}]},note:'Must be refused'};
+ h.run({mode:'edit'});await wait(()=>!h.runner.active);assert.equal(h.runner.job.state,'error');assert.equal(h.saves,0);assert.match(h.runner.job.error,/bibliothèque/);
 });

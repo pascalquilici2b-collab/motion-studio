@@ -23,11 +23,12 @@ class Intake{
   return false;
  }
  recordError(name,error){if(this.job.errors.length<LIMITS.errors)this.job.errors.push({name:nameOf(name),error:String(error.message||error).slice(0,1200),code:typeof error.code==='string'?error.code.slice(0,60):'IMPORT_ERROR'})}
- import(paths){
+ import(paths,{destination}={}){
   if(this.job?.state==='running'||this.store.job?.state==='running')throw problem('IMPORT_BUSY','Un import est déjà en cours');
   if(!Array.isArray(paths)||!paths.length||paths.length>100||paths.some(p=>typeof p!=='string'||p.length>32768||!path.isAbsolute(p)))throw problem('IMPORT_INVALID','Sélection de fichiers invalide');
+  if(destination!==undefined&&!['context','composition'].includes(destination))throw problem('IMPORT_INVALID','Destination d’import invalide');
   this.controller=new AbortController();const signal=this.controller.signal;
-  this.job={id:crypto.randomUUID(),state:'running',progress:0,current:'',completed:[],documents:[],skipped:0,ignored:[],errors:[],total:0};this.emit();
+  this.job={id:crypto.randomUUID(),state:'running',progress:0,current:'',completed:[],documents:[],skipped:0,ignored:[],errors:[],total:0,...(destination?{destination}:{})};this.emit();
   this.promise=this.work(paths,signal);return this.job;
  }
  async work(paths,signal){

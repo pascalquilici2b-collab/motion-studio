@@ -4,7 +4,7 @@ const Creative=require('./creative.cjs');
 const styles=['editorial','paper','orbit','media'];
 const transforms={fit:'cover',x:0,y:0,scale:1,rotation:0,opacity:1,brightness:1,contrast:1,saturation:1};
 const textStyle={position:'bottom-left',size:.08,color:'#ffffff',animation:'rise',box:false};
-const initial=()=>({version:2,revision:0,name:'Nouveau projet',format:'16:9',resolution:1080,fps:30,accent:'#f495ab',background:'#14151a',scenes:[{id:crypto.randomUUID(),kind:'title',title:'Nouvelle scène',subtitle:'',duration:4,style:'editorial'}],brief:'',modules:[],moduleOverrides:{},media:[],documents:[],audio:[],layers:[]});
+const initial=()=>({version:2,revision:0,name:'Nouveau projet',format:'16:9',resolution:1080,fps:30,accent:'#f495ab',background:'#14151a',scenes:[{id:crypto.randomUUID(),kind:'title',title:'Nouvelle scène',subtitle:'',duration:4,style:'editorial'}],brief:'',modules:[],moduleOverrides:{},media:[],contextMedia:[],documents:[],compositionDocuments:[],audio:[],layers:[]});
 const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
 const color=v=>typeof v==='string'&&/^#[a-f\d]{6}$/i.test(v);
 const ident=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(v);
@@ -27,7 +27,9 @@ function validate(value){
  }
  const totalFrames=p.scenes.reduce((n,s)=>n+Math.round(s.duration*p.fps),0);if(totalFrames>14400*p.fps)throw Error('Montage supérieur à 4 heures');
  if(!Array.isArray(p.media)||p.media.length>1000||p.media.some(x=>!assetId(x)))throw Error('Bibliothèque invalide');p.media=[...new Set(p.media)];
+ p.contextMedia=p.contextMedia===undefined?[]:p.contextMedia;if(!Array.isArray(p.contextMedia)||p.contextMedia.length>1000||p.contextMedia.some(x=>!assetId(x)))throw Error('Médias de contexte invalides');p.contextMedia=[...new Set(p.contextMedia)];
  p.documents=p.documents===undefined?[]:p.documents;if(!Array.isArray(p.documents)||p.documents.length>1000||p.documents.some(x=>!assetId(x)))throw Error('Documents invalides');p.documents=[...new Set(p.documents)];
+ p.compositionDocuments=p.compositionDocuments===undefined?[]:p.compositionDocuments;if(!Array.isArray(p.compositionDocuments)||p.compositionDocuments.length>1000||p.compositionDocuments.some(x=>!assetId(x)))throw Error('Documents de composition invalides');p.compositionDocuments=[...new Set(p.compositionDocuments)];
  p.audio=p.audio===undefined?[]:p.audio;if(!Array.isArray(p.audio)||p.audio.length>100)throw Error('Trop de pistes audio');
  for(const a of p.audio){safeId(a.id);a.speed=a.speed??1;a.volume=a.volume??1;a.muted=a.muted??false;a.fadeIn=a.fadeIn??0;a.fadeOut=a.fadeOut??0;if(!assetId(a.sourceId)||!finite(a.start,0,14400)||!finite(a.in,0,14400)||!finite(a.duration,1/p.fps,14400)||!finite(a.speed,.25,4)||!finite(a.volume,0,4)||typeof a.muted!=='boolean'||!finite(a.fadeIn,0,a.duration)||!finite(a.fadeOut,0,a.duration))throw Error('Piste audio invalide');if(Object.hasOwn(a,'out')){if(!finite(a.out,0,14400)||a.out<=a.in||Math.abs(a.out-(a.in+a.duration*a.speed))>1e-6)throw Error('Sortie audio incohérente');delete a.out}}
  p.layers=p.layers===undefined?[]:p.layers;if(!Array.isArray(p.layers)||p.layers.length>500)throw Error('Trop de calques');
@@ -37,13 +39,14 @@ function validate(value){
  return {...p,creativeDirection:Creative.selection(p.creativeDirection),brief:String(p.brief||'').slice(0,8000),modules:Array.isArray(p.modules)?[...new Set(p.modules.filter(x=>typeof x==='string'&&x.length<100))].slice(0,100):[],moduleOverrides:Object.fromEntries(Object.entries(p.moduleOverrides||{}).filter(([k,v])=>k.length<100&&typeof v==='boolean').slice(0,100))};
 }
 function validateMedia(p,store){
- for(const id of p.media)store.get(id);
+ // Context assets must exist, but only media grants montage eligibility.
+ for(const id of new Set([...p.media,...(p.contextMedia||[])]))store.get(id);
  for(const s of p.scenes.filter(s=>s.kind==='media')){const a=store.get(s.sourceId);if(!p.media.includes(s.sourceId)||!['image','video'].includes(a.kind))throw Error('Média du plan absent de la bibliothèque');if(a.kind==='video'&&(!finite(a.duration,.000001,14400)||s.in>=a.duration||s.in+s.duration*s.speed>a.duration+s.speed/p.fps+.001))throw Error('Le plan dépasse la fin du média : '+a.name)}
  for(const s of p.audio){const a=store.get(s.sourceId);if(!p.media.includes(s.sourceId)||!a.audio||!finite(a.duration,.000001,14400)||s.in>=a.duration||s.in+s.duration*s.speed>a.duration+s.speed/p.fps+.001)throw Error('Piste audio hors du média : '+a.name)}
  for(const l of p.layers.filter(l=>l.type==='image')){if(!p.media.includes(l.sourceId)||store.get(l.sourceId).kind!=='image')throw Error('Image du calque indisponible')}
  return p;
 }
-function validateDocuments(p,documents){if(p.documents?.length&&typeof documents?.get!=='function')throw Error('Bibliothèque de documents indisponible');for(const id of p.documents||[])documents.get(id);return p}
+function validateDocuments(p,documents){const ids=new Set([...(p.documents||[]),...(p.compositionDocuments||[])]);if(ids.size&&typeof documents?.get!=='function')throw Error('Bibliothèque de documents indisponible');for(const id of ids)documents.get(id);return p}
 function sceneFromMedia(a,fps=30){if(a.kind==='audio')throw Error('Ce média est audio');return {id:crypto.randomUUID(),kind:'media',sourceId:a.id,title:'',subtitle:'',style:'media',duration:a.kind==='image'?4:Math.max(1,Math.floor(a.duration*fps))/fps,in:0,speed:1,transform:{...transforms},text:{...textStyle},volume:1,muted:false,fadeIn:0,fadeOut:0,transition:'cut',motion:'none'}}
 function splitScene(scene,time,fps){if(![24,25,30,50,60].includes(fps)||!finite(time,0,14400)||!finite(scene?.duration,1/fps-1e-9,14400))throw Error('Position de scission invalide');const totalFrames=Math.round(scene.duration*fps),frame=Math.round(time*fps);if(frame<1||frame>=totalFrames)throw Error('Placez la tête de lecture à l’intérieur du plan');const at=frame/fps,left={...structuredClone(scene),duration:at,fadeOut:0},right={...structuredClone(scene),id:crypto.randomUUID(),duration:(totalFrames-frame)/fps,in:(scene.in||0)+at*(scene.speed||1),fadeIn:0,transition:'cut'};delete left.out;delete right.out;left.fadeIn=Math.min(left.fadeIn||0,left.duration);right.fadeOut=Math.min(right.fadeOut||0,right.duration);return [left,right]}
 function plan(text){

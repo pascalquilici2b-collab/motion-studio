@@ -1,6 +1,6 @@
 # Motion Studio
 
-Version 0.10 : connectez Claude ou ChatGPT depuis l’atelier, ou sélectionnez un modèle Ollama/LM Studio sur votre PC. Changez d’assistant en conservant le scénario, les médias et les outils sélectionnés. Les clients de connexion manquants s’installent depuis le menu.
+Version 0.11 : séparez les références de Contexte des Médias, Documents et Plans du Montage. Importez des dossiers entiers dans l’espace choisi ; ajoutez explicitement une page PDF ou un extrait de texte au montage. Claude, ChatGPT et les modèles locaux conservent cette distinction.
 
 Application Windows de montage et de motion design, commune à Claude Code et Codex.
 

@@ -15,8 +15,8 @@ function harness(overrides={}){
  const document={body:make('body'),createElement:make,createTextNode:text=>make('text','',text)};
  const get=id=>{if(!nodes.has(id)){const node=make(id==='modal'?'dialog':'div');nodes.set(id,node);document.body.append(node);}return nodes.get(id);};
  get('modal').append(get('modalBody'));document.activeElement=document.body;
- const context={window:null,document,$:get,el:make,structuredClone,Set,Map,JSON,clearTimeout(){},routeTimer:null,routeSerial:0,routePromise:Promise.resolve(),generation:1,
-  p:{revision:7,brief:'Objet',media:[],documents:[],modules:[],moduleOverrides:{}},routing:{required:[],optional:[]},jobs:{},modalKind:'',modalEpoch:0,dirty:false,
+ const context={window:null,document,$:get,el:make,structuredClone,Set,Map,JSON,clearTimeout(){},routeTimer:null,routeSerial:0,routePromise:Promise.resolve(),generation:1,editEpoch:0,
+  p:{revision:7,brief:'Objet',media:[],documents:[],contextMedia:[],compositionDocuments:[],modules:[],moduleOverrides:{}},mediaMap:new Map(),routing:{required:[],optional:[]},jobs:{},modalKind:'',modalEpoch:0,dirty:false,
   display:id=>id,detail:id=>'Guide '+id,UI:{icon:()=>make('svg'),skillIcon:()=> 'box',info:(name,text)=>{const b=make('button');b.dataset.tip=text;return b;}},
   button:(text,fn,cls)=>{const b=make('button',cls,text);b.onclick=fn;return b;},
   changed(){context.dirty=true;},renderSelection(){},syncChecks(){},updateJobIndicator(){},refreshMedia:async()=>{},showJobs(){},
@@ -48,17 +48,20 @@ test('underlying media progress cannot replace the unified intake job',async()=>
 });
 test('document selection retains stored originals and the preview displays plain extracted text',async()=>{
  const h=harness({'document-list':()=>[{id:'doc',name:'Brief.txt'}],'document-info':()=>({textContent:'<script>synthetic</script>\nTexte de travail.'})});h.context.p.documents=['doc'];
- await h.context.DocumentsUI.refresh();const check=h.all().find(n=>n.tagName==='input');check.checked=false;check.onchange();
- assert.deepEqual([...h.context.p.documents],[]);assert.equal(h.calls.some(x=>/delete|remove/.test(x.name)),false);
- await h.all().find(n=>n.tagName==='button'&&n.text==='Brief.txt').onclick();
+ await h.context.DocumentsUI.refresh();
+ await h.all(h.get('contextDocuments')).find(n=>n.getAttribute('aria-label')==='Ouvrir Brief.txt').onclick();
  assert.match(h.get('modalBody').textContent,/<script>synthetic<\/script>/);assert.equal(h.get('modalBody').children[0].tagName,'pre');
- check.checked=true;check.onchange();assert.deepEqual([...h.context.p.documents],['doc']);
+ await h.all(h.get('contextDocuments')).find(n=>n.getAttribute('aria-label')==='Ajouter Brief.txt au montage').onclick();
+ await h.all(h.get('contextDocuments')).find(n=>n.getAttribute('aria-label')==='Retirer Brief.txt du contexte').onclick();
+ assert.deepEqual([...h.context.p.documents],[]);assert.equal(h.calls.some(x=>/delete|remove/.test(x.name)),false);
+ await h.all().find(n=>n.getAttribute('aria-label')==='Ajouter Brief.txt au contexte').onclick();assert.deepEqual([...h.context.p.documents],['doc']);
 });
 test('a late document preview cannot replace a newer modal',async()=>{
- const gate=deferred(),h=harness({'document-list':()=>[{id:'doc',name:'Brief.txt'}],'document-info':()=>gate.promise});await h.context.DocumentsUI.refresh();
- const pending=h.all().find(n=>n.tagName==='button'&&n.text==='Brief.txt').onclick();h.context.modal('Styles');gate.resolve({textContent:'late'});await pending;
+ const gate=deferred(),h=harness({'document-list':()=>[{id:'doc',name:'Brief.txt'}],'document-info':()=>gate.promise});h.context.p.documents=['doc'];await h.context.DocumentsUI.refresh();
+ const pending=h.all(h.get('contextDocuments')).find(n=>n.getAttribute('aria-label')==='Ouvrir Brief.txt').onclick();h.context.modal('Styles');gate.resolve({textContent:'late'});await pending;
  assert.equal(h.get('modalBody').textContent,'');assert.equal(h.context.modalKind,'Styles');
 });
+
 test('recommendations preserve both manual exclusions and additions, with labelled optional help',async()=>{
  const h=harness({plan:()=>({required:['paper','direction'],optional:['sound'],reasons:{sound:'Une voix peut compléter le scénario.'}})});
  h.context.p.moduleOverrides={paper:false,sound:true,custom:true};await h.context.calculate();
@@ -76,8 +79,8 @@ test('older routing replies cannot overwrite a newer route or a different projec
 
 test('document extraction status stays visible without exposing stored paths or inventing text',async()=>{
  const h=harness({'document-list':()=>[{id:'sealed',name:'Protected.pdf',format:'pdf',status:'encrypted',original:'original.pdf'}],'document-info':()=>({status:'encrypted',textContent:''})});
- await h.context.DocumentsUI.refresh();assert.match(h.get('documents').textContent,/Chiffré/);
- await h.all().find(n=>n.tagName==='button'&&n.text==='Protected.pdf').onclick();assert.equal(h.get('modalBody').textContent,'Document chiffré.');
+ h.context.p.documents=['sealed'];await h.context.DocumentsUI.refresh();assert.match(h.get('contextDocuments').textContent,/Chiffré/);
+ await h.all(h.get('contextDocuments')).find(n=>n.getAttribute('aria-label')==='Ouvrir Protected.pdf').onclick();assert.equal(h.get('modalBody').textContent,'Document chiffré.');
 });
 
 test('a previous loadProject response cannot replace the routing of the newly loaded project',async()=>{

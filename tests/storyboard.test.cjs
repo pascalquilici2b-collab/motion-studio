@@ -59,7 +59,7 @@ test('tool selection can change after preparation without invalidating the creat
  assert.throws(()=>store.create(content(),project,current),/projet a changé/);
 });
 test('legacy proposals migrate only with an exact matching creative project',t=>{
- const {root,project,store}=fixture(t),draft=store.create(content(),project,project);const old=structuredClone(project);delete old.documents;delete draft.fingerprintVersion;draft.fingerprint=require('node:crypto').createHash('sha256').update(JSON.stringify(old)).digest('hex');store.persist([draft]);
+ const {root,project,store}=fixture(t),draft=store.create(content(),project,project);const old=structuredClone(project);delete old.documents;delete old.contextMedia;delete old.compositionDocuments;delete draft.fingerprintVersion;draft.fingerprint=require('node:crypto').createHash('sha256').update(JSON.stringify(old)).digest('hex');store.persist([draft]);
  const migrated=new Storyboards(root);assert.equal(migrated.get(project).draft.fingerprintVersion,3);const current={...project,revision:1,modules:['brand']};assert.equal(migrated.get(current).stale,false);assert.equal(migrated.get({...current,brief:'different'}).stale,true);
 });
 
@@ -80,6 +80,7 @@ function creativeProject(){
 }
 function legacyDraft(store,project,version=2){
  const draft=store.create(content(),project,project);let value=structuredClone(project);
+ for(const field of ['contextMedia','compositionDocuments'])if(!value[field]?.length)delete value[field];
  if(version===2){delete value.revision;delete value.modules;delete value.moduleOverrides;if(!value.documents?.length)delete value.documents;}
  if(version===undefined)delete draft.fingerprintVersion;else draft.fingerprintVersion=version;
  draft.fingerprint=require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');store.persist([draft]);return draft;
@@ -174,4 +175,51 @@ test('failed migration persistence leaves the original fingerprint and draft int
  assert.throws(()=>store.get(project),e=>e.code==='ENOSPC');assert.deepEqual(store.find(draft.id),draft);assert.equal(fs.readFileSync(store.file,'utf8'),before);
  assert.throws(()=>store.approve({storyboardId:draft.id,storyboardVersion:1,revision:project.revision},project),e=>e.code==='ENOSPC');
  assert.deepEqual(store.find(draft.id),draft);assert.equal(JSON.parse(fs.readFileSync(path.join(root,'storyboards.json'),'utf8')).items[0].fingerprintVersion,2);
+});
+
+test('empty new roles preserve the exact pre-separation canonical fingerprint without mutating input',()=>{
+ const project=creativeProject();delete project.contextMedia;delete project.compositionDocuments;
+ const oldCreative=structuredClone(project);delete oldCreative.revision;delete oldCreative.modules;delete oldCreative.moduleOverrides;
+ const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
+ const oldHash=require('node:crypto').createHash('sha256').update(JSON.stringify(canonical(oldCreative))).digest('hex'),before=structuredClone(project);
+ for(const fields of [{},{contextMedia:[]},{compositionDocuments:[]},{contextMedia:[],compositionDocuments:[]}])assert.equal(fingerprint({...project,...fields}),oldHash);
+ assert.deepEqual(project,before);
+});
+
+for(const version of [undefined,1,2,3])for(const selected of [undefined,[],['a'.repeat(64)]])test('pre-separation v'+(version??'unversioned')+' approval survives normalization with documents '+JSON.stringify(selected),t=>{
+ const {root,store}=fixture(t),project=creativeProject();delete project.contextMedia;delete project.compositionDocuments;
+ if(selected===undefined)delete project.documents;else project.documents=selected;
+ let draft;
+ if(version===3)draft=store.create(content(),project,project);
+ else{draft=legacyDraft(store,project,version??1);if(version===undefined){delete draft.fingerprintVersion;store.persist([draft])}}
+ const normalized=validateProject(project),reopened=new Storyboards(root),request={storyboardId:draft.id,storyboardVersion:1,revision:normalized.revision};
+ assert.deepEqual(normalized.contextMedia,[]);assert.deepEqual(normalized.compositionDocuments,[]);
+ assert.deepEqual(reopened.approve(request,normalized).approvedStoryboard,content());assert.equal(reopened.get(normalized).stale,false);
+ assert.equal(new Storyboards(root).get(normalized).draft.fingerprintVersion,3);
+});
+
+for(const field of ['contextMedia','compositionDocuments'])test(field+' changes, order and role reassignment invalidate approval',t=>{
+ const {store}=fixture(t),project=creativeProject(),a='a'.repeat(64),b='b'.repeat(64);project[field]=[a,b];
+ const draft=store.create(content(),project,project),before=structuredClone(project);
+ for(const change of [p=>p[field]=[],p=>p[field].reverse(),p=>p[field].push('c'.repeat(64)),p=>{delete p[field]},p=>{const target=field==='contextMedia'?'media':'documents';p[target]=p[field];p[field]=[]}]){
+  const current=structuredClone(project);change(current);assert.notEqual(fingerprint(current),fingerprint(project));assert.equal(store.get(current).stale,true);
+  assert.throws(()=>store.approve({storyboardId:draft.id,storyboardVersion:1,revision:current.revision},current),/projet a changé/);
+ }
+ assert.deepEqual(project,before);
+});
+
+test('adding a role to an old approval stays stale for every legacy fingerprint version',t=>{
+ const {store}=fixture(t),project=creativeProject();delete project.contextMedia;delete project.compositionDocuments;
+ for(const version of [1,2,3]){
+  const draft=version===3?store.create(content(),project,project):legacyDraft(store,project,version);
+  for(const field of ['contextMedia','compositionDocuments']){
+   const current=validateProject({...project,[field]:['a'.repeat(64)]});assert.equal(store.get(current).stale,true);
+   assert.throws(()=>store.approve({storyboardId:draft.id,storyboardVersion:1,revision:current.revision},current),/projet a changé/);
+  }
+ }
+});
+
+test('storyboard scenes require montage membership even when the asset is selected as context',()=>{
+ const p=initial(),id='a'.repeat(64),input=content();p.contextMedia=[id];input.scenes[0].sourceIds=[id];
+ assert.throws(()=>validate(input,p),/Média inconnu/);p.media=[id];assert.deepEqual(validate(input,p).scenes[0].sourceIds,[id]);
 });

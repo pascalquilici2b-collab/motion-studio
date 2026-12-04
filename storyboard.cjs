@@ -12,7 +12,8 @@ function canonical(value){
 }
 // Selecting guides changes execution, not the approved story. Every creative
 // field and every referenced asset still participates in this fingerprint.
-function creativeProject(project){const {revision,modules,moduleOverrides,...creative}=project;if(!creative.documents?.length)delete creative.documents;return creative}
+function withoutEmptyRoles(project){const value={...project};for(const field of ['contextMedia','compositionDocuments'])if(!value[field]?.length)delete value[field];return value}
+function creativeProject(project){const {revision,modules,moduleOverrides,...creative}=withoutEmptyRoles(project);if(!creative.documents?.length)delete creative.documents;return creative}
 function fingerprint(project){return hash(canonical(creativeProject(project)))}
 function matches(draft,project){
  if(draft.fingerprintVersion===FINGERPRINT_VERSION)return draft.fingerprint===fingerprint(project);
@@ -20,8 +21,8 @@ function matches(draft,project){
  // that old algorithm proves the current project is safe to migrate.
  if(draft.fingerprintVersion===2)return draft.fingerprint===hash(creativeProject(project));
  if(draft.fingerprintVersion!==undefined&&draft.fingerprintVersion!==1)return false;
- const legacy={...project};if(!legacy.documents?.length)delete legacy.documents;
- return draft.baseRevision===project.revision&&(draft.fingerprint===hash(project)||draft.fingerprint===hash(legacy));
+ const normalized=withoutEmptyRoles(project),legacy={...normalized};if(!legacy.documents?.length)delete legacy.documents;
+ return draft.baseRevision===project.revision&&(draft.fingerprint===hash(project)||draft.fingerprint===hash(normalized)||draft.fingerprint===hash(legacy));
 }
 function text(value,name,max,required=false){
  if(typeof value!=='string'||value.length>max||(required&&!value.trim())||value.includes('\0'))throw Error('Scénario invalide : '+name);

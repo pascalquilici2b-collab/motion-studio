@@ -1,0 +1,31 @@
+/* Project references and composition assets have separate memberships. */
+main{grid-template-columns:264px minmax(0,1fr) 280px}
+.left{padding:16px;gap:0}
+.library-section{flex:none;min-width:0;border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
+.library-heading{display:flex;align-items:center;gap:2px;min-height:32px}
+.library-heading h2{margin:0;font-size:15px;font-weight:600}
+.library-heading>button:last-child{margin-left:auto;padding-inline:8px;gap:5px}
+.context-count{font-size:12px;font-variant-numeric:tabular-nums;margin:4px 0 8px}
+.context-items{max-height:28vh;overflow:auto;padding:2px}
+.document-list,.context-media-list{display:flex;flex-direction:column;gap:6px;min-height:0;overflow:visible}
+.context-media-list:not(:empty){margin-top:6px}
+.document-card,.reference-card{display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.document-name{font-size:13px;font-weight:400;line-height:1.35;min-height:30px;white-space:normal;overflow-wrap:anywhere;justify-content:flex-start;text-align:left;width:100%;padding:4px;gap:6px}
+.document-name .icon{width:15px;height:15px}
+.document-status{padding:0 4px}
+.reference-actions{display:flex;justify-content:space-between;align-items:center;gap:4px}
+.reference-actions button{min-height:28px;padding:3px 6px;font-size:12px;gap:5px}
+.reference-actions button:last-child{width:28px;padding:5px}
+.reference-actions .icon{width:14px;height:14px}
+.composition-section .tabs{margin:10px 0;gap:0;padding:3px;flex-wrap:nowrap}
+.composition-section .tabs button{padding:5px 6px;font-size:12px;gap:4px;flex:1 1 auto}
+.composition-section .tabs .icon{width:14px;height:14px}
+.composition-section .asset-list{min-height:0}
+.sidebar-bottom{margin-top:16px}
+.reference-preview{display:block;width:100%;max-height:55vh;object-fit:contain}
+.document-insert{margin-top:16px}
+.document-insert .field{font-weight:600}
+.document-insert input,.document-insert textarea{margin-top:6px}
+.document-insert textarea{min-height:130px;resize:vertical}
+.document-insert>.job-errors{margin-bottom:0}
+@media(max-width:1200px){main{grid-template-columns:240px minmax(0,1fr) 224px}.left{padding:12px}}

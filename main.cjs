@@ -5,7 +5,7 @@ const {initial,validate,validateMedia,validateDocuments,sceneFromMedia,splitScen
 const {MediaStore,FF,extensions}=require('./media.cjs');const archives=require('./archive.cjs'),audioRender=require('./audio-render.cjs');
 const Timing=require('./timing.cjs'),{StudioServices}=require('./studio-services.cjs');
 const Creative=require('./creative.cjs');
-const {Documents}=require('./documents.cjs'),{Intake}=require('./intake.cjs'),{recommend}=require('./recommendations.cjs');let documents,intake;
+const {Documents}=require('./documents.cjs'),{Intake}=require('./intake.cjs'),{recommend}=require('./recommendations.cjs');let documents,intake,documentPageTask;
 const {Storyboards}=require('./storyboard.cjs');let storyboards;
 const HardwareProfile=require('./hardware.cjs');let hardware,assistantPreparation,renderActive=false;
 const {Updates,createElectronUpdater}=require('./updates.cjs');let updates,ipcInFlight=0,actionInFlight=0;
@@ -85,14 +85,36 @@ function install(id){
  const measured=require('./install-progress.cjs').reader(value=>{Object.assign(installJob,value);send({type:'install',job:installJob})},log);child.stdout.on('data',chunk=>measured.write(chunk));child.stderr.on('data',log);
  child.on('error',e=>{installJob.state='error';installJob.log=e.message;send({type:'install',job:installJob})});child.on('close',code=>{measured.end();installJob.state=code===0?'done':'error';if(code===0)installJob.progress=100;send({type:'install',job:installJob});void hardware?.scan(true).catch(()=>{})});return installJob;
 }
-function importBusy(){return intake?.job?.state==='running'||store?.job?.state==='running'}
+function importBusy(){return !!documentPageTask||intake?.job?.state==='running'||store?.job?.state==='running'}
 function selectedRoute(data={}){
  const text=typeof data.text==='string'?data.text.slice(0,8000):project.brief;
  let content=data.content;
  if(content===undefined&&text===project.brief){const current=storyboards?.get(project);if(current?.draft&&!current.stale)content=current.draft.content;}
  return {...recommend({project:{...project,brief:text},content:content||null,hardware:hardware?.peek(),catalog:catalog()}),labels};
 }
-function startIntake(paths){if(importBusy())throw Error('Un import est déjà en cours');return intake.import(paths)}
+function startIntake(paths,destination){if(importBusy())throw Error('Un import est déjà en cours');return intake.import(paths,{destination})}
+async function addDocumentPage(data){
+ if(importBusy()||renderActive||studio.busy()||assistantPreparation||assistant?.active)throw Error('Une opération est déjà en cours.');
+ if(data.expectedRevision!==project.revision)throw Error('Le projet a changé. Relisez-le avant d’ajouter une page.');
+ if(!(project.compositionDocuments||[]).includes(data.id))throw Error('Ajoutez ce document aux documents du montage.');
+ const document=documents.get(data.id),pageNumber=data.page??1;
+ if(!Number.isSafeInteger(pageNumber)||pageNumber<1||pageNumber>1000)throw Error('Numéro de page invalide');
+ const snapshot=structuredClone(project),controller=new AbortController(),task={controller,job:{id:crypto.randomUUID(),name:'Page du document',state:'running',progress:0}};
+ documentPageTask=task;send({type:'work',job:task.job});
+ const staging=path.join(root,'.document-pages'),folder=path.join(staging,task.job.id),name=path.parse(document.name||'Document').name.replace(/[^\p{L}\p{N} _-]/gu,'').slice(0,100)||'Document',output=path.join(folder,name+'-page-'+pageNumber+'.png');
+ try{
+  fs.mkdirSync(staging,{recursive:true});if(fs.lstatSync(staging).isSymbolicLink())throw Error('Dossier de conversion invalide');fs.mkdirSync(folder);
+  const page=await require('./document-visuals.cjs').renderDocumentPage({documents,id:data.id,page:pageNumber,output,signal:controller.signal});
+  if(controller.signal.aborted)throw Error('Ajout annulé');
+  const asset=await store.importOne(output,controller.signal);
+  if(controller.signal.aborted)throw Error('Ajout annulé');
+  if(data.expectedRevision!==project.revision)throw Error('Le projet a changé. La page n’a pas été ajoutée au montage.');
+  snapshot.media=[...new Set([...snapshot.media,asset.id])];const scene=sceneFromMedia(asset,snapshot.fps);scene.transform.fit='contain';snapshot.scenes.push(scene);
+  const result=save(snapshot,data.expectedRevision);task.job.state='done';task.job.progress=100;
+  return {project:result,mediaId:asset.id,page:page.page,pages:page.pages};
+ }catch(error){task.job.state=controller.signal.aborted?'cancelled':'error';task.job.error=error.message;throw error;}
+ finally{send({type:'work',job:task.job});if(documentPageTask===task)documentPageTask=null;try{fs.unlinkSync(output)}catch{}try{fs.rmdirSync(folder)}catch{}}
+}
 function applicationBusy(){return !!(renderActive||studio?.busy()||importBusy()||installJob?.state==='running'||assistantPreparation||assistant?.active||assistant?.job?.state==='running'||assistant?.job?.stopping||connections?.busy()||ipcInFlight||actionInFlight);}
 async function action(name,data={}){
  if(updates?.isInstalling)throw Error('Mise à jour en cours.');
@@ -100,9 +122,9 @@ async function action(name,data={}){
  actionInFlight++;try{return await dispatchAction(name,data);}finally{actionInFlight--;}
 }
 async function dispatchAction(name,data={}){
- if(intake?.job?.state==='running'&&['assistant-plan','assistant-run','process-media','production-import','restore'].includes(name))throw Error('Un import est en cours. Attendez sa fin.');
+ if(importBusy()&&['assistant-plan','assistant-run','process-media','production-import','restore'].includes(name))throw Error('Un import est en cours. Attendez sa fin.');
  switch(name){
- case 'get':return {...studio.snapshot(),project,labels,job,installJob,importJob:intake?.job||store.job,assistantJob:assistant.job,media:store.list().filter(a=>project.media.includes(a.id)),documents:documents.list().filter(a=>(project.documents||[]).includes(a.id))};
+ case 'get':return {...studio.snapshot(),...(documentPageTask?{workJob:documentPageTask.job}:{}),project,labels,job,installJob,importJob:intake?.job||store.job,assistantJob:assistant.job,media:store.list().filter(a=>project.media.includes(a.id)),documents:documents.list().filter(a=>(project.documents||[]).includes(a.id)),contextMedia:store.list().filter(a=>(project.contextMedia||[]).includes(a.id)),compositionDocuments:documents.list().filter(a=>(project.compositionDocuments||[]).includes(a.id))};
  case 'storyboard-get':return storyboards.get(project,data.id);
  case 'storyboard-propose':{if(data.revision!==project.revision)throw Error('Le projet a changé.');const draft=storyboards.create(data.content,structuredClone(project),project,data.options||{});send({type:'storyboard',id:draft.id});return draft;}
  case 'storyboard-save':return storyboards.save(data,project);
@@ -130,7 +152,7 @@ async function dispatchAction(name,data={}){
    const snapshot=structuredClone(project);
    const creation=planning?{provider:data.provider||'claude',effort:'medium',mode:'storyboard',planContext:{...planContext,settings:data.settings||{},creationMode:data.mode||'auto'},onStoryboard:async(content,source,signal)=>{const draft=storyboards.create(content,source,project,data,signal);return {storyboardId:draft.id,storyboardVersion:draft.version};}}:{...studio.assistantOptions(data,snapshot),approvedStoryboard:data.approvedStoryboard};
    assistantPreparation=null;assistant.job=null;
-   return assistant.run(snapshot,store,skills,save,[path.join(resources(),'plugin'),skillCatalog.root],{...creation,...identity,documentsContext:documents.context(snapshot.documents||[]),hardwareContext:(()=>{const recommendations=selectedRoute({content:approved?.approvedStoryboard});return {...HardwareProfile.context(machine,project.brief,plan(project.brief)),execution:recommendations.execution,recommendations}})()});
+   return assistant.run(snapshot,store,skills,save,[path.join(resources(),'plugin'),skillCatalog.root],{...creation,...identity,documentsContext:documents.context(snapshot.documents||[]),compositionDocumentsContext:(snapshot.compositionDocuments||[]).map(id=>{const d=documents.get(id);return {id:d.id,name:d.name,format:d.format}}),hardwareContext:(()=>{const recommendations=selectedRoute({content:approved?.approvedStoryboard});return {...HardwareProfile.context(machine,project.brief,plan(project.brief)),execution:recommendations.execution,recommendations}})()});
   }catch(e){if(!assistant.active){preparation.job.state=preparation.controller.signal.aborted?'cancelled':'error';preparation.job.error=e.message;assistant.job=preparation.job;send({type:'assistant',job:{...preparation.job}});}throw e;}
   finally{if(assistantPreparation===preparation)assistantPreparation=null;}
  }
@@ -142,7 +164,9 @@ async function dispatchAction(name,data={}){
  case 'document-list':return documents.list();
  case 'document-info':{const a=documents.get(data.id);return {...a,textContent:fs.readFileSync(documents.file(data.id,'text'),'utf8')}}
  case 'document-context':return documents.context(project.documents||[]);
- case 'media-import':return startIntake(data.paths);
+ case 'media-import':return startIntake(data.paths,data.destination);
+ case 'work-job':return documentPageTask?.job||studio.action(name,data);
+ case 'work-cancel':if(documentPageTask){documentPageTask.controller.abort();return true;}return studio.action(name,data);
  case 'intake-job':case 'media-job':return intake?.job||store.job;
  case 'intake-cancel':case 'media-cancel':intake?.cancel();store.cancel();return true;
  case 'media-scene':return sceneFromMedia(store.get(data.id),project.fps);
@@ -186,7 +210,7 @@ async function serve(){
 if(!app.requestSingleInstanceLock())app.quit();else{
 app.on('second-instance',()=>{win?.show();win?.focus()});
 app.whenReady().then(async()=>{
- root=app.getPath('userData');fs.mkdirSync(root,{recursive:true});hardware=new HardwareProfile.Hardware(root,resources(),{graphics:()=>app.getGPUFeatureStatus?.()||{}});hardware.rebuild();store=new MediaStore(root,event=>{if(!studio?.suppressImport)send(event)});documents=new Documents(root);intake=new Intake(root,store,documents,send);studio=new StudioServices(root,store,send,()=>project,save,resources(),()=>renderActive||job?.state==='running');assistant=new AssistantJob(root,send);skillCatalog=new Catalog(resources(),root);protocol.handle('studio-media',mediaProtocol);const file=path.join(root,'project.json');
+ root=app.getPath('userData');fs.mkdirSync(root,{recursive:true});hardware=new HardwareProfile.Hardware(root,resources(),{graphics:()=>app.getGPUFeatureStatus?.()||{}});hardware.rebuild();store=new MediaStore(root,event=>{if(!studio?.suppressImport)send(event)});documents=new Documents(root);intake=new Intake(root,store,documents,send);studio=new StudioServices(root,store,send,()=>project,save,resources(),()=>renderActive||job?.state==='running'||!!documentPageTask);assistant=new AssistantJob(root,send);skillCatalog=new Catalog(resources(),root);protocol.handle('studio-media',mediaProtocol);const file=path.join(root,'project.json');
  try{project=validate(JSON.parse(fs.readFileSync(file)))}catch{if(fs.existsSync(file))fs.copyFileSync(file,file+'.recovery-'+Date.now());project=initial();atomic(file,project)}
  storyboards=new Storyboards(root);
  const cloud=new Accounts(root,{executable:require('./assistant.cjs').executable,openExternal:url=>shell.openExternal(url),notify:()=>connections?.emit()});
@@ -217,7 +241,8 @@ app.whenReady().then(async()=>{
   if(name==='launch'){if(!['blender','comfy','excalidraw','open-design'].includes(data.id))throw Error('Outil inconnu');return await new Promise((resolve,reject)=>{let log='';const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',path.join(resources(),'launch-tools.ps1'),'-Component',data.id,'-ComputeMode',hardware.mode==='cpu'?'Cpu':'Auto'],{windowsHide:true});child.stdout.on('data',d=>log=(log+d).slice(-2000));child.stderr.on('data',d=>log=(log+d).slice(-2000));child.on('error',reject);child.on('close',code=>code===0?resolve(true):reject(Error(log||'Ouverture interrompue')));})}
   if(name==='setup-assistant'){const r=await dialog.showOpenDialog(win,{title:'Dossier commun des projets',properties:['openDirectory','createDirectory']});if(r.canceled)return null;return await new Promise((resolve,reject)=>{const child=spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(resources(),'connect-assistants.ps1'),'-Workspace',r.filePaths[0],'-StudioExe',process.execPath,'-Resources',resources()],{windowsHide:true});let out='';child.stdout.on('data',d=>out+=d);child.stderr.on('data',d=>out+=d);child.on('error',reject);child.on('exit',code=>code===0?resolve(out):reject(Error(out)))})}
   if(name==='add-skill'){const r=await dialog.showOpenDialog(win,{title:'Dossier contenant SKILL.md',properties:['openDirectory']});return r.canceled?null:await skillCatalog.add(r.filePaths[0])}
-  if(name==='pick-media'||name==='pick-folder'){const folder=name==='pick-folder';const r=await dialog.showOpenDialog(win,{title:folder?'Importer un dossier':'Importer des fichiers',...(folder?{}:{filters:[{name:'Tous les fichiers',extensions:['*']}]}),properties:folder?['openDirectory','multiSelections']:['openFile','multiSelections']});return r.canceled?null:startIntake(r.filePaths)}
+  if(name==='document-page')return await addDocumentPage(data);
+  if(name==='pick-media'||name==='pick-folder'){const folder=name==='pick-folder';const r=await dialog.showOpenDialog(win,{title:folder?'Importer un dossier':'Importer des fichiers',...(folder?{}:{filters:[{name:'Tous les fichiers',extensions:['*']}]}),properties:folder?['openDirectory','multiSelections']:['openFile','multiSelections']});return r.canceled?null:startIntake(r.filePaths,data?.destination)}
   if(name==='import'){if(importBusy())throw Error('Attendez la fin de l’import avant de changer de projet.');const expected=data?.expectedRevision;const r=await dialog.showOpenDialog(win,{filters:[{name:'Projet Motion Studio',extensions:['motionpack','motion','json']}],properties:['openFile']});if(r.canceled)return null;if(importBusy())throw Error('Attendez la fin de l’import avant de changer de projet.');const file=r.filePaths[0];const imported=path.extname(file).toLowerCase()==='.motionpack'?await archives.unpack(file,store,documents):validate(JSON.parse(fs.readFileSync(file)));return save(imported,expected)}
   if(name==='share'){const snapshot=structuredClone(project);const r=await dialog.showSaveDialog(win,{defaultPath:snapshot.name+'.motionpack',filters:[{name:'Projet avec médias',extensions:['motionpack']}]});if(r.canceled)return false;await archives.pack(r.filePath,snapshot,store,documents);return true}
   if(name==='export'){const r=await dialog.showSaveDialog(win,{defaultPath:project.name+'.mp4',filters:[{name:'Vidéo MP4',extensions:['mp4']}]});if(r.canceled)return null;render(r.filePath);return {output:r.filePath}}
