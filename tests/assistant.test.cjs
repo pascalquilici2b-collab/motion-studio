@@ -266,11 +266,12 @@ test('wiring read only: Prepare awaits the storyboard flow and never directly la
   const gate=new Promise(resolve=>{release=resolve});
   const StoryboardUI={prepare:async()=>{calls.push('prepare');await gate;calls.push('prepared');}};
   const launch=vm.runInNewContext('('+handler+')',{window:{StoryboardUI},StoryboardUI,
+    playing:true,playback:state=>{assert.equal(state,false);calls.push('pause');},
     api:{call:async name=>{throw Error('Unexpected direct IPC: '+name);}},fail:error=>errors.push(error)
   },{timeout:1000});
   const pending=launch().then(()=>{settled=true;});await Promise.resolve();
-  assert.deepEqual(calls,['prepare']);assert.equal(settled,false);
-  release();await pending;assert.deepEqual(calls,['prepare','prepared']);assert.deepEqual(errors,[]);
+  assert.deepEqual(calls,['pause','prepare']);assert.equal(settled,false);
+  release();await pending;assert.deepEqual(calls,['pause','prepare','prepared']);assert.deepEqual(errors,[]);
   StoryboardUI.prepare=async()=>{throw Error('Planning rejected');};await launch();assert.equal(errors.at(-1).message,'Planning rejected');
 });
 
