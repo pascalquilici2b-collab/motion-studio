@@ -47,12 +47,13 @@ function managedExecutable(provider){
 }
 function inlineSkills(skills,roots){
  const safeRoots=roots.map(r=>fs.realpathSync(r));let remaining=96*1024;
- return skills.map(s=>{
+ return skills.map((s,index)=>{
   const file=fs.realpathSync(s.file);if(!safeRoots.some(root=>{const rel=path.relative(root,file);return rel&&!rel.startsWith('..')&&!path.isAbsolute(rel)}))throw Error('Compétence locale hors du catalogue.');
   const stat=fs.statSync(file);if(!stat.isFile()||stat.size>2*1024*1024)throw Error('Compétence locale trop volumineuse.');
-  const bytes=Math.max(0,Math.min(16*1024,remaining)),fd=fs.openSync(file,'r'),buffer=Buffer.alloc(bytes);let n;
+  const bytes=Math.min(16*1024,Math.floor(remaining/(skills.length-index))),fd=fs.openSync(file,'r'),buffer=Buffer.alloc(bytes);let n;
   try{n=fs.readSync(fd,buffer,0,bytes,0)}finally{fs.closeSync(fd)}remaining-=n;
-  return {id:s.id,name:s.name,instructions:buffer.subarray(0,n).toString('utf8'),truncated:stat.size>n};
+  const decoder=new StringDecoder('utf8');
+  return {id:s.id,name:s.name,instructions:decoder.write(buffer.subarray(0,n)),truncated:stat.size>n};
  });
 }
 function parseJSON(text){return JSON.parse(text.trim().replace(/^\uFEFF/,'').replace(/^\x60\x60\x60(?:json)?\s*/,'').replace(/\x60\x60\x60$/,''))}
@@ -214,7 +215,14 @@ class AssistantJob{
   const accept=data=>{
    if(mode==='edit'){
     if(!data?.project||typeof data.project!=='object'||Array.isArray(data.project))throw Error(label+' n’a pas renvoyé de montage exploitable');
-    const next=validateMedia(validate({...data.project,version:2,revision:snapshot.revision,brief:snapshot.brief,modules:snapshot.modules,moduleOverrides:snapshot.moduleOverrides,creativeDirection:snapshot.creativeDirection,media:snapshot.media,documents:snapshot.documents||[],contextMedia:snapshot.contextMedia||[],compositionDocuments:snapshot.compositionDocuments||[]}),store);
+    const proposed={...data.project,version:2,revision:snapshot.revision,brief:snapshot.brief,modules:snapshot.modules,moduleOverrides:snapshot.moduleOverrides,creativeDirection:snapshot.creativeDirection,media:snapshot.media,documents:snapshot.documents||[],contextMedia:snapshot.contextMedia||[],compositionDocuments:snapshot.compositionDocuments||[]};
+    if(provider==='local'){
+     // These fields are managed by the film importer, not the local edit prompt.
+     for(const key of ['productionDocument','productionSource']){
+      if(Object.hasOwn(snapshot,key))proposed[key]=snapshot[key];else delete proposed[key];
+     }
+    }
+    const next=validateMedia(validate(proposed),store);
     const saved=save(next,snapshot.revision);
     job.revision=saved.revision;job.note=String(data.note||'').slice(0,200);finish();
     return;
@@ -247,18 +255,34 @@ class AssistantJob{
   emit();
   try{
    if(active.finished)return job;
-   const assets=snapshot.media.map(id=>{const a=store.get(id);return {id,name:a.name,kind:a.kind,duration:a.duration,width:a.width,height:a.height,audio:!!a.audio,thumbnail:a.thumbnail?store.file(id,'thumb'):null}});
-   const contextMedia=(snapshot.contextMedia||[]).map(id=>{const a=store.get(id);return {id,name:a.name,kind:a.kind,duration:a.duration,width:a.width,height:a.height,thumbnail:a.thumbnail?store.file(id,'thumb'):null,usage:'context-only'}});
-   const context=JSON.stringify({request:snapshot.brief,project:snapshot,creativeDirection:Creative.context(snapshot),hardware:hardwareContext,media:assets,documents:documentsContext,contextMedia,compositionDocuments:compositionDocumentsContext,skills:provider==='local'?inlineSkills(skills,pluginRoots):skills,...(mode==='html'?{contract}:{}),...(planning!==null?{planContext:planning}:{}),...(mode!=='storyboard'&&approved!==null?{approvedStoryboard:approved}:{})},null,2);
+   const describe=(id,reference)=>{
+    const a=store.get(id);
+    return {id,name:a.name,kind:a.kind,duration:a.duration,width:a.width,height:a.height,
+     ...(reference?{usage:'context-only'}:{audio:!!a.audio}),
+     ...(provider==='local'?{}:{thumbnail:a.thumbnail?store.file(id,'thumb'):null})};
+   };
+   const input={request:snapshot.brief,project:snapshot,creativeDirection:Creative.context(snapshot),hardware:hardwareContext,
+    media:snapshot.media.map(id=>describe(id,false)),documents:documentsContext,contextMedia:(snapshot.contextMedia||[]).map(id=>describe(id,true)),
+    compositionDocuments:compositionDocumentsContext,skills:provider==='local'?inlineSkills(skills,pluginRoots):skills,
+    ...(mode==='html'?{contract}:{}),...(planning!==null?{planContext:planning}:{}),...(mode!=='storyboard'&&approved!==null?{approvedStoryboard:approved}:{})};
    const system=(mode==='storyboard'?STORYBOARD_SYSTEM:mode==='html'?HTML_SYSTEM:SYSTEM)+'\n'+DOCUMENTS_SYSTEM+(mode!=='storyboard'&&approved!==null?'\n'+APPROVED_STORYBOARD_SYSTEM:'');
    const score={type:'array',maxItems:4096,items:{type:'object',required:['midi','frame','durationFrames','gain'],properties:{midi:{type:'integer',minimum:0,maximum:127},frame:{type:'integer',minimum:0},durationFrames:{type:'integer',minimum:1},gain:{type:'number',minimum:0,maximum:1}},additionalProperties:false}};
    const schema=mode==='storyboard'?STORYBOARD_SCHEMA:{type:'object',required:[mode==='html'?'html':'project','note'],properties:mode==='html'?{html:{type:'string',maxLength:MAX_HTML_BYTES},note:{type:'string'},score}:{project:{type:'object'},note:{type:'string'}},additionalProperties:false};
    if(provider==='local'){
     const client=require('./local-assistant.cjs'),config=client.normalizeConfig(localConfig);
+    const instructions=system+'\nTu ne peux ni ouvrir de fichiers ni exécuter des outils. Les compétences sélectionnées sont incluses. Utilise uniquement les informations fournies. Les listes de ressources sont fournies au premier niveau, séparément du projet. Seuls les identifiants de media sont utilisables au montage. Les sélections et références sont restaurées par le studio. Les champs truncated indiquent des extraits et les compteurs totals incluent les éléments non transmis. Ne prétends pas avoir lu les éléments absents.';
+    const context=require('./local-context.cjs').prepare(input,client.contextBudget(instructions,schema));
+    if(context.totals.documents||context.totals.contextMedia||context.totals.media!==context.media.length){
+     const counts=(label,count,total)=>total?label+' '+count+'/'+total:'';
+     job.current=[counts('Extraits',context.documents.filter(d=>d.text).length,context.totals.documents),
+      counts('Références média',context.contextMedia.length,context.totals.contextMedia),
+      counts('Médias du montage',context.media.length,context.totals.media)].filter(Boolean).join(' · ');
+    }
     active.pendingRequest=true;active.deadline=setTimeout(()=>finish(Error('Délai maximal de création dépassé (10 minutes). Le projet est conservé.'),false,false),MAX_RUNTIME_MS);active.deadline.unref?.();
-    void (async()=>{try{const data=await client.generate({config,system:system+'\nLes compétences sont incluses dans le contexte. Tu ne peux pas lire les chemins de fichiers. Utilise uniquement le contexte fourni et ne prétends pas avoir exécuté les outils. Les compétences marquées truncated ne sont que des extraits.',context:JSON.parse(context),schema,signal:active.controller.signal});if(!active.finished)accept(data);}catch(e){if(!active.finished)finish(e);}finally{active.pendingRequest=false;release();}})();
+    void (async()=>{try{const data=await client.generate({config,system:instructions,context,schema,signal:active.controller.signal});if(!active.finished)accept(data);}catch(e){if(!active.finished)finish(e);}finally{active.pendingRequest=false;release();}})();
     return job;
    }
+   const context=JSON.stringify(input,null,2);
    let args,prompt=context,lastMessage;
    if(provider==='claude'){
     args=['-p','--model','claude-opus-5-5','--effort',effort,'--restricted','--strict-mcp-config','--tools','Read','--allowedTools','Read','--add-dir',store.root,...pluginRoots.flatMap(dir=>['--add-dir',dir]),'--output-format','json','--json-schema',JSON.stringify(schema),'--no-session-persistence','--disable-slash-commands','--system-prompt',system];

@@ -1,4 +1,4 @@
-# Motion Studio 0.11
+# Motion Studio 0.11.1
 
 ## Mises à jour
 
@@ -28,7 +28,11 @@ Le bouton en haut de l’atelier ouvre Claude, ChatGPT et IA locale. Choisissez 
 
 La connexion Claude ou ChatGPT s’effectue dans votre navigateur, par le client officiel. Motion Studio affiche Connexion réussie seulement après sa confirmation. Ouvrir la connexion permet de revenir à la page ; Annuler arrête la tentative. Si Claude demande un code, un champ apparaît. Aucun mot de passe ni jeton de compte n’est enregistré dans les projets ou par Motion Studio. Les clients officiels conservent leurs propres connexions. Les modes clé API ou passerelle ne sont pas utilisés par ce menu.
 
-IA locale propose Ollama et LM Studio déjà installés et démarrés sur ce PC. Actualiser détecte leurs modèles ; choisissez-en un, puis Appliquer. Seules les adresses de boucle locale sont acceptées. Aucun modèle n’est téléchargé automatiquement. Le modèle reçoit le brief, le scénario, les extraits documentaires, les métadonnées des médias et les compétences sélectionnées en texte. Cette liaison ne lui transmet pas directement les images et ne lui donne pas accès aux fichiers. Un modèle capable de répondre en JSON structuré est nécessaire ; la qualité dépend du modèle et du PC. Un contexte local trop volumineux est signalé, sans changer de fournisseur.
+IA locale propose Ollama et LM Studio déjà installés et démarrés sur ce PC. Actualiser détecte leurs modèles. Choisissez-en un, puis Appliquer. Le modèle doit prendre en charge les réponses JSON structurées. Seules les adresses locales sont acceptées. Le modèle reçoit du texte et des métadonnées, sans accès direct aux images ni aux fichiers.
+
+Pour les gros dossiers, le studio répartit la place disponible entre les compétences cochées et les extraits de 20 documents au maximum. Il privilégie les documents lisibles dont le nom contient des mots de la demande, des ajustements ou de la reformulation validée. Les médias déjà utilisés dans le montage et dans le scénario sont prioritaires. Opérations indique combien de documents et de médias ont été retenus pour la demande locale. Tous les fichiers et les choix d’outils restent dans le projet.
+
+Si le montage, le scénario ou le code du film est à lui seul trop long, l’application le signale et conserve le projet. Un changement d’assistant reste manuel.
 
 Le choix d’assistant et du modèle local est mémorisé sur ce PC. Changer d’assistant conserve montage, scénario, références et cases d’outils. Une création ou une connexion en cours doit être terminée ou annulée avant ce changement. Les comptes et quotas sont ceux de chaque utilisateur ; Motion Studio ne fournit pas un abonnement. Le bouton ChatGPT utilise Codex pour réaliser les créations locales.
 

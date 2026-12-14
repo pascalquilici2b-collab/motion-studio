@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),fsp=fs.promises,path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),{EventEmitter}=require('node:events');
 const {Documents,validateDocument,verifyDocument,MAX_FILE,MAX_TEXT,extract}=require('../documents.cjs');
 const {pipeline}=require('node:stream/promises'),yazl=require('yazl');
-async function fixture(t){const root=await fsp.mkdtemp(path.join(os.tmpdir(),'motion-docs-'));t.after(async()=>{assert.equal(path.dirname(await fsp.realpath(root)),await fsp.realpath(os.tmpdir()));await fsp.rm(root,{recursive:true,force:true})});return {root,docs:new Documents(path.join(root,'library'))}}
+async function fixture(t){const root=await fsp.mkdtemp(path.join(os.tmpdir(),'motion-docs-'));t.after(async()=>{assert.equal(path.dirname(await fsp.realpath(root)),await fsp.realpath(os.tmpdir()));await fsp.rm(root,{recursive:true,force:true,maxRetries:4,retryDelay:100})});return {root,docs:new Documents(path.join(root,'library'))}}
 async function zip(file,entries){const z=new yazl.ZipFile();for(const [name,text] of Object.entries(entries))z.addBuffer(Buffer.from(text),name);const done=pipeline(z.outputStream,fs.createWriteStream(file));z.end();await done}
 function pdf(text='',encrypted=false){
  const stream=text?`BT /F1 14 Tf 50 750 Td (${text.replace(/[\\()]/g,'\\$&')}) Tj ET`:'0.3 0.3 0.3 rg 50 50 100 100 re f';
@@ -30,6 +30,19 @@ test('plain text, unicode filenames, HTML suppression and bounded context round 
  const long=path.join(root,'long.txt');await fsp.writeFile(long,'😀'.repeat(MAX_TEXT));const a=await docs.importOne(long);assert.equal(a.truncated,true);assert.ok(a.chars<=MAX_TEXT);assert.ok(a.textBytes<=800000);
  const context=docs.context(docs.list().map(a=>a.id));assert.ok(Buffer.byteLength(JSON.stringify(context))<768*1024);assert.ok(context.reduce((n,a)=>n+a.text.length,0)<=24000);assert.ok(context.every(a=>a.text.length<=4000));assert.equal(context.find(d=>d.id===a.id).truncated,true);
  const duplicate=await Promise.all([docs.importOne(long),docs.importOne(long)]);assert.equal(duplicate[0].id,duplicate[1].id);assert.equal(docs.list().length,files.length+1);
+});
+test('local references find a matching document after the first twenty and share text without splitting Unicode',async t=>{
+ const {root,docs}=await fixture(t),ids=[];
+ for(let i=0;i<22;i++){
+  const file=path.join(root,i===21?'Océan.txt':'Rapport-'+i+'.txt');
+  await fsp.writeFile(file,String(i).padStart(3,'0')+'😀'.repeat(2500));
+  ids.push((await docs.importOne(file)).id);
+ }
+ const local=docs.context(ids,'Un film sur l’océan'),legacy=docs.context(ids);
+ assert.equal(local.length,20);assert.equal(local[0].id,ids.at(-1));assert.equal(legacy[0].id,ids[0]);
+ assert.ok(local.every(d=>d.text.length>1000&&d.text.isWellFormed()&&d.truncated));
+ assert.ok(local.reduce((n,d)=>n+d.text.length,0)<=24000);
+ assert.ok(!docs.context(ids.slice(0,21),'Océan').some(d=>d.id===ids.at(-1)));
 });
 test('Office/ODT ZIPs extract text, spreadsheet cached values and declared slide order only',async t=>{
  const {root,docs}=await fixture(t);

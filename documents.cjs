@@ -112,10 +112,20 @@ class Documents{
  get(id){const a=this.assets.get(id);if(!a)throw problem('DOCUMENT_MISSING','Référence introuvable');return validateDocument(a)}
  list(){return [...this.assets.keys()].map(id=>this.get(id))}
  file(id,kind='original'){if(!['original','text'].includes(kind))throw problem('DOCUMENT_INVALID','Fichier de référence indisponible');const a=this.get(id);return safeFile(safeDirectory(this.root,id),a[kind])}
- context(ids){
+ context(ids,localBrief){
   if(!Array.isArray(ids)||ids.length>MAX_DOCUMENTS||ids.some(id=>typeof id!=='string'||!idPattern.test(id)))throw problem('DOCUMENT_INVALID','Sélection de références invalide');
-  let remaining=24000;const result=[];
-  for(const id of [...new Set(ids)].slice(0,20)){const a=this.get(id),file=this.file(id,'text');if(fs.statSync(file).size>MAX_TEXT_BYTES)throw problem('DOCUMENT_INVALID','Texte de référence trop volumineux');const text=fs.readFileSync(file,'utf8'),snippet=text.slice(0,Math.min(4000,remaining));remaining-=snippet.length;result.push({id:a.id,name:a.name,format:a.format,readable:a.readable,status:a.status,text:snippet,truncated:a.truncated||snippet.length<text.length})}
+  const local=typeof localBrief==='string',unique=[...new Set(ids)];
+  const selected=local?require('./local-context.cjs').ranked(unique.map(id=>this.get(id)),localBrief)
+   .sort((a,b)=>Number(b.readable)-Number(a.readable)).slice(0,20):unique.slice(0,20).map(id=>this.get(id));
+  let remaining=24000,readable=selected.filter(a=>a.readable).length;const result=[];
+  for(const a of selected){
+   const file=this.file(a.id,'text');
+   if(fs.statSync(file).size>MAX_TEXT_BYTES)throw problem('DOCUMENT_INVALID','Texte de référence trop volumineux');
+   const text=fs.readFileSync(file,'utf8'),share=local&&readable?Math.floor(remaining/readable):remaining;
+   const snippet=text.slice(0,Math.min(4000,share)).replace(/[\uD800-\uDBFF]$/,'');
+   remaining-=snippet.length;if(a.readable)readable--;
+   result.push({id:a.id,name:a.name,format:a.format,readable:a.readable,status:a.status,text:snippet,truncated:a.truncated||snippet.length<text.length});
+  }
   return result;
  }
  persist(){

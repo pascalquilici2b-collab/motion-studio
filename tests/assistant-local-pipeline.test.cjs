@@ -54,3 +54,29 @@ test('a generated plan cannot place context-only media in the montage',async t=>
  h.reply={project:{...h.project,media:[id],scenes:[{...h.project.scenes[0],kind:'media',style:'media',sourceId:id}]},note:'Must be refused'};
  h.run({mode:'edit'});await wait(()=>!h.runner.active);assert.equal(h.runner.job.state,'error');assert.equal(h.saves,0);assert.match(h.runner.job.error,/bibliothèque/);
 });
+
+test('a large source library prioritises timeline, approved and named sources even when they are last',async t=>{
+ const h=await fixture(t),p=h.project;
+ p.media=Array.from({length:1000},(_,i)=>i.toString(16).padStart(64,'0'));
+ for(const [i,id] of p.media.entries())h.assets.set(id,{id,name:i===996?'Écume.png':'Clip '+i,kind:'video',width:1024,height:576,duration:20,audio:true});
+ p.brief='Utiliser écume';
+ p.scenes[0]={...p.scenes[0],sourceId:p.media.at(-1),kind:'media',style:'media'};
+ p.audio=[{id:'audio',sourceId:p.media.at(-2),start:0,in:0,duration:3}];
+ const approvedStoryboard={scenes:[{sourceIds:[p.media.at(-3)]}]};
+ h.reply={project:{...p,media:[]},note:'OK'};
+ h.run({mode:'edit',approvedStoryboard});await wait(()=>!h.runner.active);
+ assert.equal(h.runner.job.state,'done',h.runner.job.error);
+ const content=h.requests[0].messages[1].content,context=JSON.parse(content);
+ assert.ok(Buffer.byteLength(content)<=96*1024);
+ for(const id of p.media.slice(-4))assert.ok(context.media.some(m=>m.id===id));
+ assert.deepEqual(context.approvedStoryboard,approvedStoryboard);
+ assert.deepEqual(h.saved.media,p.media);
+});
+
+test('an oversized approved scenario never sends a partial plan or saves an incomplete project',async t=>{
+ const h=await fixture(t),before=structuredClone(h.project);
+ h.run({mode:'edit',approvedStoryboard:{scenes:[{description:'é'.repeat(52000)}]}});
+ await wait(()=>!h.runner.active);
+ assert.equal(h.runner.job.state,'error');assert.match(h.runner.job.error,/scénario validé/);
+ assert.equal(h.requests.length,0);assert.equal(h.saves,0);assert.deepEqual(h.project,before);
+});

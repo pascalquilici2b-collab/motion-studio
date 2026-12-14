@@ -1,7 +1,7 @@
 {
   "name": "motion-studio",
   "productName": "Motion Studio",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "Atelier local de motion design et bibliothèque unifiée de compétences",
   "author": "CDINNOV",
   "private": true,
@@ -72,6 +72,7 @@
       "connections.cjs",
       "assistant-accounts.cjs",
       "local-assistant.cjs",
+      "local-context.cjs",
       "accounts-install.cjs"
     ],
     "asarUnpack": [

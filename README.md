@@ -1,6 +1,6 @@
 # Motion Studio
 
-Version 0.11 : séparez les références de Contexte des Médias, Documents et Plans du Montage. Importez des dossiers entiers dans l’espace choisi ; ajoutez explicitement une page PDF ou un extrait de texte au montage. Claude, ChatGPT et les modèles locaux conservent cette distinction.
+Depuis la version 0.11.1, Motion Studio adapte les extraits des gros dossiers à la place disponible pour Ollama et LM Studio. Le projet conserve les fichiers importés, les choix d’outils et la séparation entre Contexte et Montage.
 
 Application Windows de montage et de motion design, commune à Claude Code et Codex.
 

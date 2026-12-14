@@ -5,6 +5,9 @@ const http=require('node:http');
 const MAX_BYTES=10*1024*1024,PROBE_MS=10000,GENERATE_MS=10*60*1000;
 // Byte budgets are explicit safeguards, not an assertion about a model's tokenizer.
 const MAX_CONTEXT_BYTES=96*1024,MAX_PROMPT_BYTES=128*1024;
+function contextBudget(system,schema){
+ return Math.min(MAX_CONTEXT_BYTES,MAX_PROMPT_BYTES-Buffer.byteLength(system)-Buffer.byteLength(JSON.stringify(schema)));
+}
 const DEFAULTS={ollama:'http://127.0.0.1:11434',lmstudio:'http://127.0.0.1:1234'};
 const object=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const problem=(code,message)=>Object.assign(new Error(message),{code});
@@ -133,4 +136,4 @@ async function generate({config,system,context,schema,signal}={}){
  }catch(e){if(timedOut&&!signal?.aborted)throw problem('LOCAL_TIMEOUT','La génération locale a dépassé dix minutes.');if(signal?.aborted)throw abortError();throw e;}
  finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel)}
 }
-module.exports={normalizeConfig,probe,generate};
+module.exports={normalizeConfig,probe,generate,contextBudget};
