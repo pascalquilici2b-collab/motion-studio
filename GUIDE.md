@@ -1,6 +1,8 @@
-# Motion Studio 0.12.0
+# Motion Studio 0.12.1
 
 ## Projets
+
+Lancez l’éditeur depuis le raccourci **Motion Studio**. Le connecteur des assistants fonctionne séparément, sans ouvrir de fenêtre.
 
 Le studio sauvegarde automatiquement le montage en cours sur ce PC. **Enregistrer** (Ctrl+S) crée un fichier local `.motion` ou actualise le fichier choisi pendant cette session. **Enregistrer sous** (Ctrl+Maj+S) crée une autre copie. Un fichier modifié en dehors du studio est protégé contre l’écrasement par Ctrl+S.
 

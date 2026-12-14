@@ -6,6 +6,12 @@ function Backup($file){if(Test-Path -LiteralPath $file){Copy-Item -LiteralPath $
 function WriteJson($file,$value){Backup $file;[IO.File]::WriteAllText($file,($value|ConvertTo-Json -Depth 30),[Text.UTF8Encoding]::new($false))}
 $bridge=Join-Path $Resources 'bridge.cjs'
 $mcp=@{command=$StudioExe;args=@($bridge);env=@{ELECTRON_RUN_AS_NODE='1'}}
+# Prefer a standalone Node runtime when available. Some desktop clients drop
+# ELECTRON_RUN_AS_NODE before starting their connector.
+$node=Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if($node -and (Get-Item -LiteralPath $node.Source).VersionInfo.FileMajorPart -ge 18){
+ $mcp=@{command=$node.Source;args=@($bridge);env=@{}}
+}
 $servers=@{'motion-studio'=$mcp}
 $base=Join-Path $env:LOCALAPPDATA 'MotionStudio'
 $blender=Join-Path $base 'blender-mcp-venv\Scripts\mcp-for-blender.exe'

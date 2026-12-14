@@ -270,7 +270,23 @@ async function projectAction(name,data){
   return result;
  }finally{projectCommand=false}
 }
-if(!app.requestSingleInstanceLock())app.quit();else{
+// Some desktop hosts strip ELECTRON_RUN_AS_NODE when launching an MCP
+// command. Never let their short-lived stdio session own the editor window.
+const bundledBridge=app.isPackaged?path.join(process.resourcesPath,'bridge.cjs'):null;
+if(bundledBridge&&process.argv?.slice(1).some(arg=>path.isAbsolute(arg)&&path.relative(bundledBridge,arg)==='')){
+ if(process.env.MOTION_STDIO_CHILD==='1')app.exit(1);
+ else{
+  const temp=fs.mkdtempSync(path.join(app.getPath('temp'),'motion-studio-stdio-'));
+  app.setPath('userData',temp);
+  app.once('quit',()=>{try{fs.rmSync(temp,{recursive:true,force:true})}catch{}});
+  const bridge=spawn(process.execPath,[bundledBridge],{
+   env:{...process.env,ELECTRON_RUN_AS_NODE:'1',MOTION_STDIO_CHILD:'1'},
+   windowsHide:true,stdio:'inherit',shell:false
+  });
+  bridge.once('error',()=>app.exit(1));
+  bridge.once('exit',code=>app.exit(code??1));
+ }
+}else if(!app.requestSingleInstanceLock())app.quit();else{
 app.on('second-instance',()=>{win?.show();win?.focus()});
 app.whenReady().then(async()=>{
  root=app.getPath('userData');fs.mkdirSync(root,{recursive:true});hardware=new HardwareProfile.Hardware(root,resources(),{graphics:()=>app.getGPUFeatureStatus?.()||{}});hardware.rebuild();store=new MediaStore(root,event=>{if(!studio?.suppressImport)send(event)});documents=new Documents(root);intake=new Intake(root,store,documents,send);studio=new StudioServices(root,store,send,()=>project,save,resources(),()=>renderActive||job?.state==='running'||!!documentPageTask);assistant=new AssistantJob(root,send);skillCatalog=new Catalog(resources(),root);protocol.handle('studio-media',mediaProtocol);const file=path.join(root,'project.json');

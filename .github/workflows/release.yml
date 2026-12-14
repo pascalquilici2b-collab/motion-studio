@@ -43,6 +43,8 @@ jobs:
         shell: pwsh
         run: |
           $env:MOTION_EXE=Join-Path $PWD 'dist/win-unpacked/Motion Studio.exe'
+          node tests/bridge-host.e2e.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/editor-media.e2e.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/hardware.e2e.cjs
