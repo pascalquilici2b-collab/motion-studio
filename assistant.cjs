@@ -272,6 +272,14 @@ class AssistantJob{
     const client=require('./local-assistant.cjs'),config=client.normalizeConfig(localConfig);
     const instructions=system+'\nTu ne peux ni ouvrir de fichiers ni exécuter des outils. Les compétences sélectionnées sont incluses. Utilise uniquement les informations fournies. Les listes de ressources sont fournies au premier niveau, séparément du projet. Seuls les identifiants de media sont utilisables au montage. Les sélections et références sont restaurées par le studio. Les champs truncated indiquent des extraits et les compteurs totals incluent les éléments non transmis. Ne prétends pas avoir lu les éléments absents.';
     const context=require('./local-context.cjs').prepare(input,client.contextBudget(instructions,schema));
+    // A plausible 64-digit hash is almost never a real asset. Restrict the
+    // structured response to actual montage choices, never context references.
+    const localSchema=structuredClone(schema);
+    if(mode==='storyboard'){
+     const ids=context.media.map(m=>m.id),sources=localSchema.properties.scenes.items.properties.sourceIds;
+     if(!ids.length)sources.maxItems=0;
+     else if(ids.length<=256)sources.items={type:'string',enum:ids};
+    }
     if(context.totals.documents||context.totals.contextMedia||context.totals.media!==context.media.length){
      const counts=(label,count,total)=>total?label+' '+count+'/'+total:'';
      job.current=[counts('Extraits',context.documents.filter(d=>d.text).length,context.totals.documents),
@@ -279,7 +287,11 @@ class AssistantJob{
       counts('Médias du montage',context.media.length,context.totals.media)].filter(Boolean).join(' · ');
     }
     active.pendingRequest=true;active.deadline=setTimeout(()=>finish(Error('Délai maximal de création dépassé (10 minutes). Le projet est conservé.'),false,false),MAX_RUNTIME_MS);active.deadline.unref?.();
-    void (async()=>{try{const data=await client.generate({config,system:instructions,context,schema,signal:active.controller.signal});if(!active.finished)accept(data);}catch(e){if(!active.finished)finish(e);}finally{active.pendingRequest=false;release();}})();
+    void (async()=>{try{
+     const generate=process.type==='browser'?require('./local-worker.cjs').request:client.generate;
+     const data=await generate({config,system:instructions,context,schema:localSchema,signal:active.controller.signal});
+     if(!active.finished)accept(data);
+    }catch(e){if(!active.finished)finish(e);}finally{active.pendingRequest=false;release();}})();
     return job;
    }
    const context=JSON.stringify(input,null,2);

@@ -22,6 +22,18 @@
   w.stale=!!packet.stale;
   return w;
  }
+ function elapsed(v,preparing){
+  if(!preparing){
+   if(v.timer)clearInterval(v.timer);
+   v.timer=null;v.since=0;v.time.textContent='';return;
+  }
+  if(!v.since)v.since=Date.now();
+  if(!v.timer&&typeof setInterval==='function')v.timer=setInterval(()=>{
+   if(!live(v)){clearInterval(v.timer);v.timer=null;return;}
+   const seconds=Math.floor((Date.now()-v.since)/1000);
+   v.time.textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+  },1000);
+ }
  function update(v=view){
   entry();if(!live(v))return;
   const w=v.work,busy=closing||!!operation||!!assistantBusy()||!!v.reading,preparing=planning()||operation?.label==='preparation';
@@ -29,7 +41,10 @@
   v.stale.hidden=!w?.stale;v.conflict.hidden=!w?.conflict;
   v.stale.textContent=hasEdits(w)?'Le projet a changé. Les modifications non enregistrées restent dans ce panneau. Régénérer utilise la version enregistrée et les modifications demandées.':'Le projet a changé. Régénérez le scénario avant de créer la vidéo.';
   v.progress.hidden=!preparing;v.progress.removeAttribute('value');
-  const state=cancelling||jobs.assistant?.stopping?'Arrêt en cours…':preparing?'Préparation du scénario…':operation?.label==='save'?'Enregistrement…':operation?.label==='create'?'Création…':operation?.label==='load'?'Chargement…':v.message|| (hasEdits(w)?'Modifications non enregistrées':'');
+  elapsed(v,preparing);
+  const job=jobs.assistant;
+  const step=!planning()?'Préparation du scénario…':job.stage==='hardware'?'Vérification du PC et de l’assistant…':job.provider==='local'?'Génération du scénario · '+job.model:'Génération du scénario…';
+  const state=cancelling||jobs.assistant?.stopping?'Arrêt en cours…':preparing?step:operation?.label==='save'?'Enregistrement…':operation?.label==='create'?'Création…':operation?.label==='load'?'Chargement…':v.message|| (hasEdits(w)?'Modifications non enregistrées':'');
   if(v.status.textContent!==state)v.status.textContent=state;
   v.error.hidden=!v.errorMessage;v.error.textContent=v.errorMessage||'';
   v.regenerate.disabled=busy;v.feedback.disabled=busy;v.create.disabled=busy||!w||w.stale||w.conflict||!!w.checking||!!w.checkError;
@@ -189,7 +204,9 @@
  function shell(){
   const body=modal('Scénario','Relisez la proposition avant de créer la vidéo. Les modifications du scénario sont enregistrées séparément du montage. Une régénération utilise le scénario enregistré et vos ajustements.'),root=make('section','storyboard-panel');body.append(root);UI.setIcon($('modalTitle'),'list-video');
   const v={root,epoch:modalEpoch,work:null,message:'',errorMessage:'',history:[]};view=v;
-  v.status=make('p','storyboard-status');v.status.setAttribute('role','status');v.progress=make('progress');v.progress.setAttribute('aria-label','Préparation du scénario');
+  v.status=make('p','storyboard-status');v.status.setAttribute('role','status');v.time=make('span','storyboard-time');v.time.setAttribute('role','timer');
+  const statusRow=make('div','storyboard-step');statusRow.append(v.status,v.time);
+  v.progress=make('progress');v.progress.setAttribute('aria-label','Préparation du scénario');
   v.error=make('p','storyboard-error');v.error.setAttribute('role','alert');
   v.stale=make('p','storyboard-warning','Le projet a changé. Régénérez le scénario avant de créer la vidéo.');v.stale.setAttribute('role','status');
   v.conflict=action('Recharger la version enregistrée','refresh-cw',()=>task(v,'load',async()=>{const anchor=await checkpoint(v);const id=v.work.draft.id;copies.delete(id);await fetchDraft(v,anchor,id);}));v.conflict.dataset.tip='Remplace les modifications de ce panneau par la version enregistrée.';
@@ -202,7 +219,7 @@
   v.skillSearch.oninput=()=>paintBank(v);v.bank.addEventListener('toggle',()=>{if(v.bank.open)paintBank(v);});
   const feedbackLabel=make('label','field storyboard-feedback');feedbackLabel.append(make('span','','Modifications demandées · facultatif'));v.feedback=make('textarea');v.feedback.rows=2;v.feedback.maxLength=8000;v.feedback.setAttribute('aria-label','Modifications demandées');feedbackLabel.append(v.feedback);
   const foot=make('div','modal-footer storyboard-footer');v.cancel=action('Annuler la préparation','x',()=>cancel(v));v.regenerate=action('Régénérer','refresh-cw',()=>regenerate(v));v.create=action('Créer la vidéo','clapperboard',()=>create(v),'primary compact');v.close=action('Fermer','x',()=>close(v));foot.append(v.cancel,v.close,v.regenerate,v.create);
-  root.append(v.historyLabel,v.status,v.progress,v.error,v.stale,v.conflict,v.discardBox,v.editor,v.skills,feedbackLabel,foot);routingChanged();update(v);return v;
+  root.append(v.historyLabel,statusRow,v.progress,v.error,v.stale,v.conflict,v.discardBox,v.editor,v.skills,feedbackLabel,foot);routingChanged();update(v);return v;
  }
  async function open(prepare=false){
   if(closing)return;
@@ -256,5 +273,12 @@
    }finally{closing=false;closePromise=null;update();}
   })();return closePromise;
  }
- window.StoryboardUI={init,prepare:()=>open(true),open:()=>open(false),onJob,projectChanged,proposed,entry,beforeClose,routingChanged,refreshRouting:()=>refreshRouting(view)};
+ function resetProject(){
+  ++readSerial;++routeEpoch;clearTimeout(recommendTimer);copies.clear();view=null;known=false;cancelling=false;entry();
+ }
+ async function reloadProject(){
+  const project=p,gen=generation,packet=await api.call('storyboard-get',{});
+  if(p===project&&generation===gen){known=!!packet.draft;entry();}
+ }
+ window.StoryboardUI={init,selectedId:()=>view?.work?.draft.id,resetProject,reloadProject,hasChanges:()=>[...copies.values()].some(hasEdits),prepare:()=>open(true),open:()=>open(false),onJob,projectChanged,proposed,entry,beforeClose,routingChanged,refreshRouting:()=>refreshRouting(view)};
 })();

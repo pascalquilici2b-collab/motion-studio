@@ -1,4 +1,14 @@
-# Motion Studio 0.11.1
+# Motion Studio 0.12.0
+
+## Projets
+
+Le studio sauvegarde automatiquement le montage en cours sur ce PC. **Enregistrer** (Ctrl+S) crée un fichier local `.motion` ou actualise le fichier choisi pendant cette session. **Enregistrer sous** (Ctrl+Maj+S) crée une autre copie. Un fichier modifié en dehors du studio est protégé contre l’écrasement par Ctrl+S.
+
+**Nouveau** (Ctrl+N) démarre un projet avec un plan vierge. **Ouvrir** (Ctrl+O) accepte les fichiers `.motion`, `.motionpack` et les anciens projets JSON. Avant de créer ou d’ouvrir un projet, le studio conserve une copie dans le dossier `projets` de son profil, proposé dans Ouvrir. Le fichier local conserve les liens vers la bibliothèque de ce PC et la proposition de scénario sélectionnée. Pour transporter le montage et les sources sur un autre ordinateur, choisir **Partager**.
+
+**Vider** permet de retirer les médias et documents du montage, le contexte, ou les deux. Les plans concernés gardent leur durée et leurs titres. Retirer les médias enlève aussi les pistes audio et les calques image. Les fichiers d’origine et la bibliothèque restent sur le disque. Le scénario précédent reste lié à la version de l’historique. Utiliser **Annuler** ou **Historique** pour la restaurer.
+
+**Préparer** affiche l’étape en cours et le temps écoulé. La génération locale fonctionne dans un processus séparé. Si celui-ci s’arrête, **Régénérer** permet de relancer la demande. Le journal local `studio-events.log` conserve les étapes et les codes d’arrêt sans copier le contenu des projets.
 
 ## Mises à jour
 

@@ -44,6 +44,9 @@
  }
  function render(){
   if(!p)return;
+  // Replacing a hovered card cannot leave a floating tooltip across the
+  // neighbouring action. The detached node never gets a pointerout.
+  window.UI?.hideTooltip?.();
   const active=document.activeElement,focus=active?.dataset?.referenceAction;
   renderDocuments($('contextDocuments'),'documents');renderDocuments($('documents'),'compositionDocuments');renderMedia();
   if($('contextCount'))$('contextCount').textContent=plural(ids('documents').length,'document')+' · '+plural(ids('contextMedia').length,'média');

@@ -13,7 +13,7 @@ const crypto = require('node:crypto');
 const {EventEmitter, once} = require('node:events');
 const {Readable} = require('node:stream');
 const base = path.resolve(__dirname, '..');
-const sources = Object.fromEntries(['main.cjs', 'studio-services.cjs', 'core.cjs', 'timing.cjs', 'delivery.cjs', 'production.cjs', 'updates.cjs', 'storyboard.cjs', 'install-progress.cjs'].map(name => [name, fs.readFileSync(path.join(base, name), 'utf8')]));
+const sources = Object.fromEntries(['main.cjs', 'projects.cjs', 'studio-services.cjs', 'core.cjs', 'timing.cjs', 'delivery.cjs', 'production.cjs', 'updates.cjs', 'storyboard.cjs', 'install-progress.cjs'].map(name => [name, fs.readFileSync(path.join(base, name), 'utf8')]));
 const VIDEO = 'a'.repeat(64), IMAGE = 'b'.repeat(64), IMPORTED = 'c'.repeat(64), OTHER = 'd'.repeat(64);
 const FILM = '11111111-1111-4111-8111-111111111111';
 const clone = value => structuredClone(value);
@@ -223,7 +223,7 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
     constructor(options) {
       super(); this.options = options; this.destroyed = false;
       this.webContents = new EventEmitter();
-      Object.assign(this.webContents, {send: (_name, value) => h.events.push(clone(value)), setWindowOpenHandler() {}, executeJavaScript: async code => {
+      Object.assign(this.webContents, {isDestroyed:()=>this.destroyed, isCrashed:()=>false, send: (_name, value) => h.events.push(clone(value)), setWindowOpenHandler() {}, executeJavaScript: async code => {
         if (holdFrame && code.includes('exportPlayer.render(')) {h.frameEntered = true; await h.frameGate.promise;}
         return Buffer.from('FRAME').toString('base64');
       }});
@@ -300,7 +300,7 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
     const context = {module, exports: module.exports, require: load, __dirname: base, __filename: path.join(base, filename),
       Buffer, structuredClone, AbortController, URL, Response, setTimeout: clockSet, clearTimeout: clockClear, queueMicrotask,
       Date: fixedNow === null ? Date : class extends Date {static now() {return fixedNow;}},
-      process: {env: {MOTION_TEST_HOME: root}, pid: 123, execPath: 'C:/motion-qa-virtual/node.exe', resourcesPath: base}};
+      process: {on(){},env: {MOTION_TEST_HOME: root}, pid: 123, execPath: 'C:/motion-qa-virtual/node.exe', resourcesPath: base}};
     const extra = filename === 'main.cjs' ? '\n;globalThis.qaMain={render,project:()=>project,job:()=>job,studio:()=>studio};' : '';
     vm.runInNewContext(sources[filename] + extra, context, {filename: path.join(base, filename), timeout: 10000});
     if (filename === 'main.cjs') h.main = context.qaMain;

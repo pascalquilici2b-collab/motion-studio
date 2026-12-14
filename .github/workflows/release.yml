@@ -57,6 +57,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/context-montage.e2e.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/project-workflow.e2e.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:MOTION_DOCUMENT_VISUALS_MODULE=Join-Path $PWD 'dist/win-unpacked/resources/app.asar/document-visuals.cjs'
           node tests/document-visuals.e2e.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

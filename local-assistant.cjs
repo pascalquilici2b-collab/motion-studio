@@ -107,6 +107,11 @@ async function generate({config,system,context,schema,signal}={}){
  parse(contextText,'Le contexte');
  const messages=[{role:'system',content:system},{role:'user',content:contextText}];
  const body=config.engine==='ollama'?{model:config.model,messages,format:schemaCopy,stream:false,options:{num_ctx:32768}}:{model:config.model,messages,response_format:{type:'json_schema',json_schema:{name:'motion_studio_response',strict:true,schema:schemaCopy}},stream:false};
+ // Bound the wait for structured storyboards on local Qwen models. Other
+ // providers, models and free-form creation keep their own generation defaults.
+ if(config.engine==='ollama'&&/^qwen3(?:\.5)?(:|$)/i.test(config.model)&&schemaCopy.properties?.reformulation){
+  body.think=false;
+ }
  stringify(body,'La requête'); // Fail before even probing if the complete request is oversized.
  const controller=new AbortController();let timedOut=false;
  const cancel=()=>controller.abort(),timer=setTimeout(()=>{timedOut=true;controller.abort()},GENERATE_MS);

@@ -1,6 +1,20 @@
 /* Project references and composition assets have separate memberships. */
 main{grid-template-columns:264px minmax(0,1fr) 280px}
 .left{padding:16px;gap:0}
+.project-tools{display:grid;grid-template-columns:1fr 36px 74px;gap:4px;flex:none}
+.project-tools button{min-width:0;font-size:14px;min-height:34px;padding:4px;gap:5px}
+.project-tools #newProject{grid-column:1;grid-row:1}
+.project-tools #importBtn{grid-column:2/4;grid-row:1;justify-self:start}
+.project-tools #shareBtn{grid-column:3;grid-row:1;justify-self:end;width:34px}
+.project-tools #saveProjectAs{width:36px}
+.project-form{display:grid;gap:16px;margin-top:8px}
+.project-form .field{margin:0}
+.project-form .field input{width:100%}
+.project-form .modal-footer{display:flex;justify-content:flex-end;gap:8px}
+.project-form .check-label{display:flex;align-items:center;gap:10px}
+#modal:has(.project-form){width:420px}
+.project-form p{margin:0}
+.project-form .job-errors:empty{display:none}
 .library-section{flex:none;min-width:0;border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
 .library-heading{display:flex;align-items:center;gap:2px;min-height:32px}
 .library-heading h2{margin:0;font-size:15px;font-weight:600}
