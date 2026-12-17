@@ -46,7 +46,7 @@ function harness(){
  });
  context.window=context;
  vm.runInContext(source,context,{filename:'storyboard-ui.js',timeout:10000});
- const first=appSource.indexOf(' api.on(')+' api.on('.length,last=appSource.indexOf(');\n if(typeof setupUpdatesUI',first);
+ const first=appSource.indexOf(' api.on(')+' api.on('.length,last=appSource.indexOf(');\n',first);
  assert.ok(first>0&&last>first,'App event handler must be isolated without booting UI');
  context.receive=vm.runInContext('('+appSource.slice(first,last)+')',context,{filename:'app.js (event handler)',timeout:10000});
  const nodes=()=>{const result=[],visit=node=>{result.push(node);node.children.forEach(visit);};visit(get('modalBody'));return result;};
