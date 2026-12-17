@@ -9,6 +9,7 @@ async function harness({project={},docs=[],media=[],handlers={}}={}){
   constructor(tag,cls='',text=''){this.tagName=tag;this.className=cls;this.text=text;this.children=[];this.parent=null;this.attributes={};this.dataset={};this.style={};this.value='';this.open=false;this.listeners={};this.classList={toggle(){}};}
   append(...nodes){for(const node of nodes){node.parent=this;this.children.push(node);}}prepend(node){node.parent=this;this.children.unshift(node);}
   replaceChildren(...nodes){for(const node of this.children)node.parent=null;this.children=[];this.text='';this.append(...nodes);}
+  get firstElementChild(){return this.children[0]} removeAttribute(n){delete this.attributes[n];}
   setAttribute(n,v){this.attributes[n]=String(v);}getAttribute(n){return this.attributes[n]??null;}
   get textContent(){return this.text+this.children.map(n=>n.textContent).join('');}set textContent(v){this.replaceChildren();this.text=String(v);}
   get isConnected(){return this===document.body||!!this.parent?.isConnected;}contains(node){return this===node||this.children.some(n=>n.contains(node));}
@@ -21,11 +22,12 @@ async function harness({project={},docs=[],media=[],handlers={}}={}){
  const all=node=>[node,...node.children.flatMap(all)];
  document={body:make('body'),createElement:make,createTextNode:text=>make('text','',text),getElementById:get,fonts:{load:async()=>{}},
   querySelector:s=>document.body.querySelector(s),querySelectorAll:()=>[],addEventListener:(type,fn)=>{if(!listeners.has(type))listeners.set(type,[]);listeners.get(type).push(fn);}};
- document.activeElement=document.body;get('modal').append(get('modalBody'));get('contextPanel').dataset.importDestination='context';get('compositionPanel').dataset.importDestination='composition';
+ document.activeElement=document.body;get('importTrack').append(make('span'));get('modal').append(get('modalBody'));get('contextPanel').dataset.importDestination='context';get('compositionPanel').dataset.importDestination='composition';
  let saved={revision:7,name:'Projet',brief:'Objet',fps:30,format:'16:9',resolution:720,media:[],documents:[],contextMedia:[],compositionDocuments:[],scenes:[{id:'one',title:'Initial',duration:4}],audio:[],layers:[],modules:[],moduleOverrides:{},...project};
  let event;
  const api={filePath:f=>f.path,on:fn=>event=fn,call:async(name,args)=>{
   calls.push({name,args});if(handlers[name])return handlers[name](args);
+  if(name==='intake-job')return null;
   if(name==='get')return {project:structuredClone(saved),labels:{}};
   if(name==='save'){assert.equal(args.revision,saved.revision);saved={...structuredClone(args.project),revision:saved.revision+1};return saved;}
   if(name==='plan')return {required:[],optional:[]};if(name==='catalog')return [];

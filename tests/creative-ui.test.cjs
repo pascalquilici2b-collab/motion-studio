@@ -63,6 +63,7 @@ async function harness(){
     switch(name){
       case 'get':return {project:structuredClone(project),labels:{}};
       case 'catalog':case 'media-list':return [];
+      case 'intake-job':return null;
       case 'plan':return {required:[],optional:[]};
       case 'creative-catalog':return {styles:[],references:[],recommended:'auto'};
       case 'save':assert.equal(args.revision,project.revision);project={...structuredClone(args.project),revision:project.revision+1};return structuredClone(project);

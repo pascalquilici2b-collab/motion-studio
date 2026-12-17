@@ -64,3 +64,20 @@ summary>.icon{width:16px;height:16px;vertical-align:-3px;margin-right:8px}
 .storyboard-tools{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:12px}.storyboard-tool{display:flex;align-items:center;gap:6px;color:var(--secondary);font-size:13px}
 
 .document-status{font-size:11px;color:var(--secondary)}
+
+/* Import progress remains visible in the toolbar while the editor is in use. */
+#pickMedia{position:relative;overflow:hidden;font-variant-numeric:tabular-nums;white-space:nowrap}
+.import-track{height:8px;overflow:hidden;border-radius:4px;background:var(--line);margin:10px 0}
+.import-track>span{display:block;height:100%;border-radius:inherit;background:var(--accent);transition:width .18s ease-out}
+.import-track.scanning>span{animation:import-scan 1.3s ease-in-out infinite alternate}
+@keyframes import-scan{from{transform:translateX(0)}to{transform:translateX(178%)}}
+@media(prefers-reduced-motion:reduce){.import-track.scanning>span{animation:none}.import-track>span{transition:none}}
+#pickMedia .import-track{position:absolute;inset:auto 0 0;margin:0;height:4px;border-radius:0;background:var(--line-strong)}
+.import-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.import-row strong{font-weight:600}
+.import-row strong:last-child{color:var(--accent);font-variant-numeric:tabular-nums}
+.import-file{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.import-count{color:var(--secondary);font-variant-numeric:tabular-nums;margin:4px 0 16px}
+.import-stop{color:var(--danger)}
+.import-notice{padding-block:8px}
+.job-card:has(.import-row) .job-actions{flex-wrap:wrap}

@@ -47,6 +47,32 @@ test('cancellation waits for the importer to stop before cleaning only owned ZIP
  f.store.importOne=async(file,signal)=>{staged=file;entered();await stopped;assert.equal(signal.aborted,true);assert.equal(fs.existsSync(file),true);throw Error('cancelled')};
  const intake=new Intake(f.root,f.store,f.docs);await fsp.mkdir(intake.root,{recursive:true});await fsp.writeFile(path.join(intake.root,'unrelated'),'preserve');intake.import([file]);await ready;assert.throws(()=>intake.import([file]),/déjà/);intake.cancel();await new Promise(r=>setTimeout(r,20));assert.equal(intake.job.state,'running');assert.equal(fs.existsSync(staged),true);release();const job=await intake.promise;assert.equal(job.state,'cancelled');assert.equal(job.progress<100,true);assert.deepEqual(await fsp.readdir(intake.root),['unrelated']);
 });
+test('a folder scan can be stopped before opening any items, without cancelling the next lot',async t=>{
+ const f=await fixture(t),events=[];
+ await fsp.writeFile(path.join(f.input,'item.txt'),'Document');
+ const intake=new Intake(f.root,f.store,f.docs,({job})=>{
+  events.push(job);
+  if(events.length===2&&job.phase==='scan'&&job.scanned)intake.cancel(job.id);
+ });
+ const first=intake.import([f.input]);const stopped=await intake.promise;
+ assert.equal(stopped.state,'cancelled');assert.equal(stopped.stopping,false);
+ assert.ok(events.some(j=>j.stopping&&j.state==='running'));assert.equal(stopped.documents.length,0);
+ assert.deepEqual(await fsp.readdir(intake.root),[]);
+ const next=intake.import([f.input]);assert.notEqual(first.id,next.id);assert.equal(intake.cancel(first.id),false);
+ const done=await intake.promise;assert.equal(done.state,'done');assert.equal(done.processed,1);
+});
+test('coalesced progress includes scan, file counts and complete final IDs even on fast lots',async t=>{
+ const f=await fixture(t),events=[],files=[];
+ for(let n=0;n<40;n++){const file=path.join(f.input,n+'.wav');await fsp.writeFile(file,wav());files.push(file)}
+ f.store.importOne=async(file,signal,report)=>{for(const n of [.2,.7,.5,1])report(n);return {id:file}};
+ const intake=new Intake(f.root,f.store,f.docs,({job})=>events.push(job));
+ intake.import([f.input]);await intake.promise;
+ assert.ok(events.some(j=>j.phase==='scan'&&j.scanned>0));
+ assert.ok(events.some(j=>j.phase==='import'&&j.total===40&&j.state==='running'));
+ assert.ok(events.length<40);assert.deepEqual(events.at(-1).completed.sort(),files.sort());
+ assert.equal(events.at(-1).processed,40);assert.equal(events.at(-1).progress,100);
+ for(let i=1;i<events.length;i++){assert.ok(events[i].sequence>events[i-1].sequence);assert.ok(events[i].progress>=events[i-1].progress)}
+});
 test('fatal storage error stops the batch without false success and preserves earlier imports',async t=>{
  const f=await fixture(t),a=path.join(f.input,'a.txt'),b=path.join(f.input,'b.txt'),c=path.join(f.input,'c.txt');await fsp.writeFile(a,'first');await fsp.writeFile(b,'second');await fsp.writeFile(c,'third');
  const original=f.docs.importOne.bind(f.docs);let calls=0;f.docs.importOne=async(...args)=>{if(++calls===2)throw Object.assign(Error('disk full'),{code:'ENOSPC'});return original(...args)};

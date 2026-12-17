@@ -19,7 +19,7 @@ function harness(overrides={}){
   p:{revision:7,brief:'Objet',media:[],documents:[],contextMedia:[],compositionDocuments:[],modules:[],moduleOverrides:{}},mediaMap:new Map(),routing:{required:[],optional:[]},jobs:{},modalKind:'',modalEpoch:0,dirty:false,
   display:id=>id,detail:id=>'Guide '+id,UI:{icon:()=>make('svg'),skillIcon:()=> 'box',info:(name,text)=>{const b=make('button');b.dataset.tip=text;return b;}},
   button:(text,fn,cls)=>{const b=make('button',cls,text);b.onclick=fn;return b;},
-  changed(){context.dirty=true;},renderSelection(){},syncChecks(){},updateJobIndicator(){},refreshMedia:async()=>{},showJobs(){},
+  message(){},changed(){context.dirty=true;},renderSelection(){},syncChecks(){},updateJobIndicator(){},refreshMedia:async()=>{},showJobs(){},
   api:{call:async(name,args)=>{calls.push({name,args});return overrides[name]?overrides[name](args):[];}}
  };
  context.window=context;context.modal=title=>{context.modalEpoch++;context.modalKind=title;get('modal').open=true;get('modalBody').replaceChildren();return get('modalBody');};
@@ -41,6 +41,23 @@ test('later intake progress never reselects an explicitly removed document or re
  const h=harness(),job={id:'a',state:'running',completed:[],documents:['doc-a']};await h.context.importUpdate(job,true);h.context.p.documents=[];
  await h.context.importUpdate({...job,state:'done'},true);await h.context.importUpdate(job,true);
  assert.deepEqual([...h.context.p.documents],[]);assert.equal(h.context.jobs.import.state,'done');
+});
+test('a large import never invalidates the project or reschedules pending manual edits',async()=>{
+ const h=harness(),ids=Array.from({length:1001},(_,i)=>'id-'+i);
+ h.context.p.documents=['existing'];h.context.dirty=true;
+ let resets=0;h.context.changed=()=>{resets++};
+ await h.context.importUpdate({id:'lot',destination:'context',state:'running',sequence:10,documents:ids},true);
+ assert.equal(h.context.p.documents.length,1000);assert.equal(h.context.p.documents[0],'existing');
+ assert.equal(h.context.jobs.import.unattached,2);assert.equal(resets,0);
+ await h.context.importUpdate({id:'lot',destination:'context',state:'running',sequence:2,documents:[]},true);
+ assert.equal(h.context.jobs.import.sequence,10);
+});
+test('reloading the editor replays only the unsaved tail of a completed lot',async()=>{
+ const h=harness(),job={id:'batch',destination:'context',state:'done',completed:['removed','new'],documents:['seen','next']};
+ assert.equal(h.context.resumeImport(job,{id:'batch',media:1,documents:1}),true);
+ await h.context.importUpdate(job,true);
+ assert.deepEqual([...h.context.p.contextMedia],['new']);assert.deepEqual([...h.context.p.documents],['next']);
+ assert.deepEqual({...h.context.importReceipt()},{id:'batch',media:2,documents:2});
 });
 test('underlying media progress cannot replace the unified intake job',async()=>{
  const h=harness();await h.context.importUpdate({id:'intake',state:'running',documents:[],completed:[]},true);

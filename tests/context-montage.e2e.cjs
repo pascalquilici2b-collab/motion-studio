@@ -72,7 +72,34 @@ if(process.versions.electron&&process.type==='browser'&&process.argv.includes('-
    for(const id of before.documents.concat(before.compositionDocuments))assert.ok((await call('document-info',{id})).textContent.length>0);const originals=await call('media-list');for(const id of [...before.media,...before.contextMedia])assert.ok(originals.some(a=>a.id===id));
    await page.locator('#contextDocuments').getByRole('button',{name:'Retirer Drop.txt du contexte',exact:true}).click();await save();await page.locator('#timeline button').nth(1).click();await page.locator('#scrub').fill('5.5');await page.locator('#scrub').dispatchEvent('input');await page.getByRole('tab',{name:'Documents',exact:true}).click();await app.evaluate(({BrowserWindow})=>{const win=BrowserWindow.getAllWindows()[0];win.setSize(1380,960);win.show();});await page.waitForTimeout(250);const png=await app.evaluate(async({BrowserWindow})=>(await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));fs.writeFileSync(path.join(data,'sidebar.png'),Buffer.from(png,'base64'));
    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1050,720));await page.waitForTimeout(150);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-   assert.deepEqual(errors,[]);const result={ok:true,data,screenshot:path.join(data,'sidebar.png'),checks:['context-mixed-folder-zip','snapshot-not-live','composition-mixed-folder','explicit-role-transfers','selection-keeps-originals','project-membership-only','editable-document-text','integer-pdf-page','role-tab-keyboard','context-drop','shared-archive-roles','small-window'],modelsCalled:false};fs.writeFileSync(path.join(data,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
+   // The dialog may close, but the same real folder import must stay reachable.
+   const lot=path.join(data,'long-folder');fs.mkdirSync(lot);
+   for(let i=0;i<180;i++)fs.writeFileSync(path.join(lot,i+'.txt'),'Essai de progression '+i);
+   await app.evaluate(({dialog},folder)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[folder]});},lot);
+   await page.locator('#contextAdd').click();await page.getByRole('button',{name:'Dossier',exact:true}).click();
+   const stop=modal.getByRole('button',{name:'Arrêter l’import'}),background=modal.getByRole('button',{name:'Continuer en arrière-plan'});
+   await stop.waitFor();const firstJob=await call('intake-job');
+   await background.click();await page.locator('#importTrack').waitFor();
+   await page.locator('#projectName').fill('Montage en cours');
+   await page.locator('#generateBtn').click();await stop.waitFor();
+   assert.match(await modal.textContent(),/avant de préparer le scénario/);
+   await close();await page.locator('#compositionAdd').click();await stop.waitFor();
+   assert.match(await modal.textContent(),/Contexte/);await background.click();
+   await page.locator('#pickMedia').click();await stop.waitFor();
+   await page.waitForFunction(()=>Number(document.querySelector('.import-track[role=progressbar]')?.getAttribute('aria-valuenow'))>0);
+   const beforeStop=await call('intake-job');assert.equal(beforeStop.id,firstJob.id);assert.ok(beforeStop.documents.length>0);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   assert.equal(await page.locator('.import-track[role=progressbar] span').evaluate(e=>e.clientWidth>0&&getComputedStyle(e).backgroundColor!==getComputedStyle(e.parentElement).backgroundColor),true);
+   await page.screenshot({path:path.join(data,'import.png')});
+   await stop.click();
+   const stopped=await poll(()=>call('intake-job'),j=>j?.state!=='running','stop import');
+   assert.equal(stopped.state,'cancelled');assert.equal(stopped.id,firstJob.id);
+   assert.ok(stopped.documents.length<180);assert.equal(fs.readdirSync(lot).length,180);
+   await page.locator('#importTrack').waitFor({state:'hidden'});await close();await save();
+   const afterStop=await project();assert.equal(afterStop.name,'Montage en cours');
+   assert.ok(stopped.documents.every(id=>afterStop.documents.includes(id)&&!afterStop.compositionDocuments.includes(id)));
+   const retry=await pickFolder('composition',compositionFolder);assert.notEqual(retry.id,stopped.id);
+   assert.deepEqual(errors,[]);const result={ok:true,data,screenshot:path.join(data,'sidebar.png'),checks:['context-mixed-folder-zip','snapshot-not-live','composition-mixed-folder','explicit-role-transfers','selection-keeps-originals','project-membership-only','editable-document-text','integer-pdf-page','role-tab-keyboard','context-drop','shared-archive-roles','small-window','background-import','cancel-and-retry'],modelsCalled:false};fs.writeFileSync(path.join(data,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
   }catch(e){console.error(e.stack||e);console.error('Context QA artifacts: '+data);fs.writeFileSync(path.join(data,'failure.json'),JSON.stringify({error:e.stack||String(e)},null,2));if(page)await page.screenshot({path:path.join(data,'failure.png'),timeout:5000}).catch(()=>{});throw e;}
   finally{const child=app.process();let timeout;const cleanup=(async()=>{await app.evaluate(({app})=>{setImmediate(()=>app.exit(0));return true;}).catch(()=>{});await app.close().catch(()=>{});})();await Promise.race([cleanup,new Promise(r=>{timeout=setTimeout(r,10000);})]);clearTimeout(timeout);if(child.exitCode===null&&!child.killed)child.kill();}
  })().catch(e=>{console.error(e);process.exitCode=1;});

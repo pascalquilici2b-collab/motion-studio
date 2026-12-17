@@ -170,6 +170,7 @@
   w.draft=structuredClone(draft);w.saved=edits;w.saveError=false;w.conflict=false;if(w.edits===edits)w.content=structuredClone(draft.content);assertProject(anchor);assertLive(v);paint(v);
  }
  async function plan(v,anchor){
+  if(jobs.import?.state==='running')throw Error('Fermez le scénario et ouvrez Opérations pour suivre ou arrêter l’import.');
   if(assistantBusy())throw Error('Attendez la fin de l’opération en cours.');
   if(v.work&&!v.work.stale)await save(v,anchor);
   anchor=await checkpoint(v);
@@ -182,6 +183,7 @@
  }
  async function regenerate(v){return task(v,'preparation',async()=>{const anchor=await checkpoint(v);await plan(v,anchor);});}
  async function create(v){
+  if(jobs.import?.state==='running'){v.errorMessage='Fermez le scénario et ouvrez Opérations pour suivre ou arrêter l’import.';update(v);return;}
   if(!v.work||v.work.stale||v.work.conflict||assistantBusy())return;
   return task(v,'create',async()=>{
    let anchor=await checkpoint(v);await save(v,anchor);anchor=await checkpoint(v);assertLive(v);assertProject(anchor);

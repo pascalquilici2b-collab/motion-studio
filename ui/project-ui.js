@@ -10,7 +10,7 @@
   }
  }
  async function run(command,options={},anchor=null){
-  if(busy)return false;
+  if(busy||followImport('Terminez ou arrêtez l’import avant cette opération sur le projet.'))return false;
   busy=true;
   const previous=p,gen=generation;
   const editor=document.querySelector('main'),wasInert=editor.inert;
@@ -46,7 +46,7 @@
   else await window.StoryboardUI?.projectChanged?.();
  }
  async function confirmAction(clear){
-  if(busy||$('modal').open)return;
+  if(busy||$('modal').open||followImport('Terminez ou arrêtez l’import avant de changer de projet.'))return;
   const before=p;
   await flush();
   if(p!==before||busy||$('modal').open||dirty||savePromise)return;

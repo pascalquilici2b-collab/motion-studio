@@ -93,6 +93,7 @@
     const insert=button('Ajouter la page',async()=>{
      if(busy)return;notice.hidden=true;
      try{
+      if(window.followImport?.('Terminez ou arrêtez l’import avant d’ajouter une page.'))return;
       ensureCurrent();const number=Number(page.input.value);
       if(!Number.isSafeInteger(number)||number<1||page.input.max&&number>Number(page.input.max))throw Error('Choisissez un numéro de page entier valide.');
       busy=true;insert.disabled=true;page.input.disabled=true;cancel.hidden=false;

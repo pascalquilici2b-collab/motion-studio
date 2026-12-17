@@ -29,16 +29,17 @@ function validateDocument(a){
 }
 async function hashFile(file,signal,limit=MAX_FILE){
  aborted(signal);const hash=crypto.createHash('sha256');let bytes=0;
- const stream=fs.createReadStream(file),abort=()=>stream.destroy(problem('ABORT_ERR','Import annulé'));
+ const stream=fs.createReadStream(file,{highWaterMark:1024**2}),abort=()=>stream.destroy(problem('ABORT_ERR','Import annulé'));
  signal?.addEventListener('abort',abort,{once:true});
  try{for await(const chunk of stream){aborted(signal);bytes+=chunk.length;if(bytes>limit)throw problem('DOCUMENT_LIMIT','Document trop volumineux');hash.update(chunk)}return {hash:hash.digest('hex'),bytes}}finally{signal?.removeEventListener('abort',abort);stream.destroy()}
 }
 async function verifyDocument(value,dir,signal){
+ aborted(signal);
  const a=validateDocument(value),original=safeFile(dir,a.original),textFile=safeFile(dir,a.text);
  const originalStat=await fsp.stat(original),textStat=await fsp.stat(textFile);
  if(originalStat.size!==a.bytes||textStat.size!==a.textBytes||textStat.size>MAX_TEXT_BYTES)throw problem('DOCUMENT_INVALID','Taille de document incorrecte');
  const checked=await hashFile(original,signal);if(checked.hash!==a.id||checked.bytes!==a.bytes)throw problem('DOCUMENT_INVALID','Empreinte du document incorrecte');
- aborted(signal);const bytes=await fsp.readFile(textFile);let text;
+ aborted(signal);const bytes=await fsp.readFile(textFile,{signal:signal??undefined});aborted(signal);let text;
  try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{throw problem('DOCUMENT_INVALID','Encodage du texte invalide')}
  if(bytes.length!==a.textBytes||text.length!==a.chars||text.length>MAX_TEXT||crypto.createHash('sha256').update(bytes).digest('hex')!==a.textSha256||a.readable!==Boolean(text.trim()))throw problem('DOCUMENT_INVALID','Texte du document incorrect');
  return a;
@@ -101,7 +102,7 @@ function extract(file,format,signal,{timeout=30000,WorkerClass=Worker}={}){
 }
 async function removeOwned(root,dir){
  if(path.dirname(dir)!==root||!/^\.(pending|previous)-[a-f0-9-]+$/.test(path.basename(dir)))throw problem('DOCUMENT_INVALID','Nettoyage non autorisé');
- try{const s=await fsp.lstat(dir);if(s.isSymbolicLink()||!s.isDirectory())throw problem('DOCUMENT_INVALID','Dossier temporaire remplacé');await fsp.rm(dir,{recursive:true,force:true})}catch(e){if(e.code!=='ENOENT')throw e}
+ try{const s=await fsp.lstat(dir);if(s.isSymbolicLink()||!s.isDirectory())throw problem('DOCUMENT_INVALID','Dossier temporaire remplacé');await fsp.rm(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100})}catch(e){if(e.code!=='ENOENT')throw e}
 }
 class Documents{
  constructor(root){
@@ -142,7 +143,8 @@ class Documents{
   try{
    const original='original.'+path.extname(input).slice(1).toLowerCase(),copy=path.join(stage,original);let bytes=0;const digest=crypto.createHash('sha256');
    const guard=new Transform({transform(chunk,encoding,cb){bytes+=chunk.length;if(bytes>MAX_FILE)return cb(problem('DOCUMENT_LIMIT','Référence supérieure à 64 Mo'));digest.update(chunk);cb(null,chunk)}});
-   await pipeline(fs.createReadStream(input),guard,fs.createWriteStream(copy,{flags:'wx'}),{signal});aborted(signal);
+   aborted(signal);
+   await pipeline(fs.createReadStream(input,{highWaterMark:1024**2}),guard,fs.createWriteStream(copy,{flags:'wx'}),{signal});aborted(signal);
    const after=await fsp.lstat(input);if(after.isSymbolicLink()||bytes!==stat.size||after.size!==stat.size||after.mtimeMs!==stat.mtimeMs||after.ino!==stat.ino)throw problem('DOCUMENT_CHANGED','Le document a changé pendant l’import');
    const id=digest.digest('hex');destination=safeDirectory(this.root,id);
    if(this.assets.has(id)){try{await verifyDocument(this.get(id),destination,signal);return this.get(id)}catch(e){if(signal?.aborted)throw e;if(['EACCES','EPERM','EIO'].includes(e.code))throw e}}
@@ -151,9 +153,18 @@ class Documents{
    const a=validateDocument({id,name:cleanName(displayName||path.basename(input)),format,bytes,original,text:'content.txt',chars:text.length,textBytes:buffer.length,textSha256:crypto.createHash('sha256').update(buffer).digest('hex'),truncated:result.truncated,readable:!!text,status:text?'ready':result.status==='encrypted'?'encrypted':'no-extracted-text',createdAt:new Date().toISOString(),extractionVersion:1});
    await fsp.writeFile(path.join(stage,a.text),buffer,{flag:'wx'});await fsp.writeFile(path.join(stage,'metadata.json'),JSON.stringify(a,null,2),{flag:'wx'});aborted(signal);
    if(fs.existsSync(destination)){safeDirectory(this.root,id);previous=path.join(this.root,'.previous-'+crypto.randomUUID());await fsp.rename(destination,previous)}
-   try{await fsp.rename(stage,destination);published=true}catch(e){if(previous){await fsp.rename(previous,destination);previous=null}throw e}
-   const old=this.assets.get(id);this.assets.set(id,a);
-   try{this.persist()}catch(e){if(old)this.assets.set(id,old);else this.assets.delete(id);await fsp.rename(destination,stage);published=false;if(previous){await fsp.rename(previous,destination);previous=null}throw e}
+   const old=this.assets.get(id);
+   try{
+    aborted(signal);
+    await fsp.rename(stage,destination);published=true;
+    aborted(signal);
+    this.assets.set(id,a);this.persist();
+   }catch(e){
+    if(old)this.assets.set(id,old);else this.assets.delete(id);
+    if(published){await fsp.rename(destination,stage);published=false}
+    if(previous)await fsp.rename(previous,destination);
+    throw e;
+   }
    if(previous){await removeOwned(this.root,previous);previous=null}return this.get(id);
   }finally{if(!published)await removeOwned(this.root,stage)}
  }

@@ -14,8 +14,17 @@ function kindOf(file){const ext=path.extname(file).slice(1).toLowerCase();return
 function inside(root,file){const rel=path.relative(root,file);return rel&&!rel.startsWith('..'+path.sep)&&rel!=='..'&&!path.isAbsolute(rel)}
 class Intake{
  constructor(root,store,documents,notify=()=>{}){this.root=path.resolve(root,'.intake');this.store=store;this.documents=documents;this.notify=notify;this.job=null;this.promise=null;this.controller=null}
- cancel(){this.controller?.abort()}
- emit(){try{this.notify({type:'intake',job:structuredClone(this.job)})}catch{}}
+ cancel(id){
+  if(this.job?.state!=='running'||(id!==undefined&&id!==this.job.id))return false;
+  if(!this.job.stopping){this.job.stopping=true;this.controller.abort();this.emit()}
+  return true;
+ }
+ emit(force=true){
+  // Snapshots include all completed IDs. Bound IPC and inventory refreshes on large lots.
+  const now=performance.now();if(!force&&now-this.lastUpdate<200)return;
+  this.lastUpdate=now;this.job.sequence++;
+  try{this.notify({type:'intake',job:structuredClone(this.job)})}catch{}
+ }
  ignore(name,reason){this.job.skipped++;if(this.job.ignored.length<LIMITS.ignored)this.job.ignored.push({name:nameOf(name),reason})}
  fatal(error){
   if(['ENOSPC','EDQUOT','EIO','EROFS','EMFILE','ENFILE','ENOMEM'].includes(error.code))return true;
@@ -28,12 +37,15 @@ class Intake{
   if(!Array.isArray(paths)||!paths.length||paths.length>100||paths.some(p=>typeof p!=='string'||p.length>32768||!path.isAbsolute(p)))throw problem('IMPORT_INVALID','Sélection de fichiers invalide');
   if(destination!==undefined&&!['context','composition'].includes(destination))throw problem('IMPORT_INVALID','Destination d’import invalide');
   this.controller=new AbortController();const signal=this.controller.signal;
-  this.job={id:crypto.randomUUID(),state:'running',progress:0,current:'',completed:[],documents:[],skipped:0,ignored:[],errors:[],total:0,...(destination?{destination}:{})};this.emit();
+  this.job={id:crypto.randomUUID(),state:'running',phase:'scan',sequence:0,scanned:0,processed:0,stopping:false,progress:0,current:'',completed:[],documents:[],skipped:0,ignored:[],errors:[],total:0,...(destination?{destination}:{})};this.emit();
   this.promise=this.work(paths,signal);return this.job;
  }
  async work(paths,signal){
   const queue=[],seen=new Set();let nodes=0,expanded=0,stage=null,failure=null;
-  const count=()=>{if(++nodes>LIMITS.entries)throw problem('INTAKE_LIMIT','Limite de fichiers atteinte')};
+  const count=label=>{
+   if(++nodes>LIMITS.entries)throw problem('INTAKE_LIMIT','Limite de fichiers atteinte');
+   this.job.scanned=nodes;this.job.current=nameOf(label);this.emit(nodes===1);
+  };
   const enqueue=(file,name)=>{if(queue.length>=LIMITS.files){this.ignore(name,'file-count-limit');return}queue.push({file,name,kind:kindOf(file)})};
   const scanZip=async(file,name,depth)=>{
    aborted(signal);if(depth>LIMITS.zipDepth){this.ignore(name,'nested-archive-limit');return}
@@ -42,7 +54,7 @@ class Intake{
    try{
     const opened=await openZip(file,{signal,maxEntries:Math.max(1,LIMITS.entries-nodes)});zip=opened.zip;const names=new Set();
     for(const entry of opened.entries){
-     aborted(signal);count();const entryName=zipName(entry),label=entryName?name+'/'+entryName:name;
+     aborted(signal);const entryName=zipName(entry),label=entryName?name+'/'+entryName:name;count(label);
      const issue=zipIssue(entry,LIMITS.zipFile);if(issue){this.ignore(label,issue);continue}
      if(unrelated(entryName)){this.ignore(label,'unrelated-file');continue}
      const key=entryName.normalize('NFC').toLowerCase();if(names.has(key)){this.ignore(label,'duplicate-entry');continue}names.add(key);
@@ -62,10 +74,12 @@ class Intake{
    }catch(e){if(signal.aborted||this.fatal(e)||e.code==='INTAKE_LIMIT')throw e;this.ignore(name,e.code==='ZIP_LIMIT'?'archive-entry-limit':'unreadable-archive')}
    finally{zip?.close()}
   };
-  const scan=async(file,depth=0)=>{
-   aborted(signal);count();const label=path.basename(file);this.job.current=nameOf(label);
+  const scan=async(file,depth=0,entry)=>{
+   aborted(signal);const label=path.basename(file);count(label);
    if(unrelated(file)){this.ignore(label,'unrelated-file');return}
    if(depth>LIMITS.folderDepth){this.ignore(label,'folder-depth-limit');return}
+   // Unsupported regular files need no extra filesystem or cloud metadata round trips.
+   if(entry?.isFile()&&!kindOf(label)){this.ignore(label,'unsupported-format');return}
    let stat;
    try{stat=await fsp.lstat(file)}catch(e){if(this.fatal(e))throw e;this.ignore(label,'unreadable-path');return}
    if(stat.isSymbolicLink()||!stat.isDirectory()&&!stat.isFile()){this.ignore(label,'symbolic-link-or-special-file');return}
@@ -73,7 +87,7 @@ class Intake{
    // Never re-import the libraries or this job's own staging through a selected parent.
    if([this.root,this.store.root,this.documents.root].some(root=>root&&(real===path.resolve(root)||inside(path.resolve(root),real)))){this.ignore(label,'library-directory');return}
    if(stat.isDirectory()){
-    let dir;try{dir=await fsp.opendir(file);for await(const item of dir)await scan(path.join(file,item.name),depth+1)}catch(e){if(signal.aborted||this.fatal(e)||e.code==='INTAKE_LIMIT')throw e;this.ignore(label,'unreadable-directory')}
+    let dir;try{dir=await fsp.opendir(file,{bufferSize:128});for await(const item of dir)await scan(path.join(file,item.name),depth+1,item)}catch(e){if(signal.aborted||this.fatal(e)||e.code==='INTAKE_LIMIT')throw e;this.ignore(label,'unreadable-directory')}
     return;
    }
    const kind=kindOf(file);if(!kind){this.ignore(label,'unsupported-format');return}
@@ -83,18 +97,23 @@ class Intake{
   try{
    aborted(signal);await fsp.mkdir(this.root,{recursive:true});if((await fsp.lstat(this.root)).isSymbolicLink())throw problem('INTAKE_STORAGE','Dossier d’import non autorisé');
    stage=path.join(this.root,crypto.randomUUID());await fsp.mkdir(stage);
-   try{for(const file of paths){await scan(file);this.emit()}}catch(e){if(e.code==='INTAKE_LIMIT')this.ignore(this.job.current,'entry-count-limit');else throw e}
-   this.job.total=queue.length;this.emit();
+   try{for(const file of paths)await scan(file)}catch(e){if(e.code==='INTAKE_LIMIT')this.ignore(this.job.current,'entry-count-limit');else throw e}
+   aborted(signal);this.job.phase='import';this.job.total=queue.length;
    for(let i=0;i<queue.length;i++){
-    aborted(signal);const item=queue[i];this.job.current=nameOf(item.name);this.emit();
+    aborted(signal);const item=queue[i];this.job.current=nameOf(item.name);this.emit(i===0);
     try{
-     const asset=item.kind==='document'?await this.documents.importOne(item.file,signal,item.name):await this.store.importOne(item.file,signal,value=>{if(Number.isFinite(value)){this.job.progress=Math.min(99,Math.floor((i+Math.max(0,Math.min(1,value)))/queue.length*100));this.emit()}});
+     const progress=value=>{
+      if(!Number.isFinite(value)||signal.aborted)return;
+      const percent=Math.floor((i+Math.max(0,Math.min(1,value)))/queue.length*100);
+      this.job.progress=Math.max(this.job.progress,Math.min(99,percent));this.emit(false);
+     };
+     const asset=item.kind==='document'?await this.documents.importOne(item.file,signal,item.name):await this.store.importOne(item.file,signal,progress);
      const ids=item.kind==='document'?this.job.documents:this.job.completed;if(!ids.includes(asset.id))ids.push(asset.id);
     }catch(e){
      if(signal.aborted||this.fatal(e))throw e;
      if(/^DOCUMENT_(UNSUPPORTED|LIMIT|EXTRACT|TIMEOUT|CHANGED)$/.test(e.code||'')||['ENOENT','EACCES'].includes(e.code))this.ignore(item.name,e.code==='DOCUMENT_TIMEOUT'?'extraction-timeout':'unreadable-file');else this.recordError(item.name,e);
     }
-    this.job.progress=Math.min(99,Math.floor((i+1)/queue.length*100));this.emit();
+    this.job.processed=i+1;this.job.progress=Math.min(99,Math.floor((i+1)/queue.length*100));this.emit(false);
    }
   }catch(e){failure=e;if(!signal.aborted)this.recordError(this.job.current||'Import',e)}
   finally{
@@ -105,7 +124,7 @@ class Intake{
   }
   this.job.state=signal.aborted?'cancelled':failure?'error':this.job.errors.length?'partial':'done';
   if(this.job.state==='done'||this.job.state==='partial')this.job.progress=100;
-  this.job.current='';this.emit();return this.job;
+  this.job.current='';this.job.stopping=false;this.emit();return this.job;
  }
 }
 module.exports={Intake,LIMITS,kindOf};

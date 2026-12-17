@@ -1,4 +1,4 @@
-# Motion Studio 0.12.1
+# Motion Studio 0.12.2
 
 ## Projets
 
@@ -25,6 +25,8 @@ Installer Motion-Studio-Setup.exe depuis la dernière version GitHub sur Windows
 
 ## Importer et monter
 Contexte et Montage disposent chacun de leur bouton Ajouter et acceptent des fichiers, dossiers et ZIP. Contexte conserve les documents, images, vidéos et sons qui guident la création ; ils ne deviennent pas des plans. Montage range les éléments utilisables dans Médias, Documents et Plans. Le glisser-déposer conserve la destination choisie au début de l’import. Les fichiers sans lecteur adapté sont ignorés sans alerte bloquante ; leur nombre reste visible dans Opérations. Les originaux des fichiers retenus sont copiés et conservés. Une annulation garde les éléments déjà importés.
+
+Pendant l’analyse d’un dossier, la barre colorée défile et le compteur indique les éléments examinés. Une fois la liste établie, le studio affiche le pourcentage du lot et le fichier en cours. **Continuer en arrière-plan** ou fermer Opérations permet de poursuivre le montage tant que l’application reste ouverte. Le bouton d’import en haut de la fenêtre indique l’avancement. Cliquez dessus, sur **Ajouter** ou sur **Opérations** pour retrouver le suivi et **Arrêter l’import**. Les éléments déjà importés restent disponibles dans leur destination. Attendez la fin de l’arrêt avant de lancer un autre lot.
 
 Le bouton + d’un média l’insère au montage. Les plans se déplacent par glisser-déposer ou avec Avant/Après. Scinder coupe à la tête de lecture. Entrée, Sortie et Vitesse règlent le segment utilisé sans modifier le fichier original. Images et plans de titre ont une durée libre. Le zoom de la timeline permet de travailler précisément. Les flèches parcourent les images et Espace lance/arrête la lecture lorsque le curseur n’est pas dans un champ.
 

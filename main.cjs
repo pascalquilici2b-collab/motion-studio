@@ -41,7 +41,7 @@ function save(p,revision,boards,keepFile=false){
  atomic(path.join(hist,`${project.revision}.json`),project);
  p.revision=project.revision+1;const score=Timing.make(p);
  atomic(path.join(root,'project.json'),p);project=p;
- if(boards){storyboards=boards;if(!keepFile)projectFiles.forget();assistant.job=null;}
+ if(boards){importReceipt=null;storyboards=boards;if(!keepFile)projectFiles.forget();assistant.job=null;}
  try{atomic(path.join(root,'timing.json'),score)}
  finally{send({type:'project',revision:p.revision})}
  try{
@@ -115,7 +115,13 @@ function selectedRoute(data={}){
  if(content===undefined&&text===project.brief){const current=storyboards?.get(project);if(current?.draft&&!current.stale)content=current.draft.content;}
  return {...recommend({project:{...project,brief:text},content:content||null,hardware:hardware?.peek(),catalog:catalog()}),labels};
 }
-function startIntake(paths,destination){if(importBusy())throw Error('Un import est déjà en cours');return intake.import(paths,{destination})}
+let importReceipt=null;
+function startIntake(paths,destination){
+ if(importBusy())throw Error('Un import est déjà en cours');
+ const batch=intake.import(paths,{destination});
+ importReceipt={id:batch.id,media:0,documents:0};
+ return batch;
+}
 async function addDocumentPage(data){
  if(importBusy()||renderActive||studio.busy()||assistantPreparation||assistant?.active)throw Error('Une opération est déjà en cours.');
  if(data.expectedRevision!==project.revision)throw Error('Le projet a changé. Relisez-le avant d’ajouter une page.');
@@ -145,9 +151,9 @@ async function action(name,data={}){
  actionInFlight++;try{return await dispatchAction(name,data);}finally{actionInFlight--;}
 }
 async function dispatchAction(name,data={}){
- if(importBusy()&&['assistant-plan','assistant-run','process-media','production-import','restore'].includes(name))throw Error('Un import est en cours. Attendez sa fin.');
+ if(importBusy()&&['assistant-plan','assistant-run','process-media','production-import','restore'].includes(name))throw Error('Un import est en cours. Ouvrez Opérations pour le suivre ou l’arrêter.');
  switch(name){
- case 'get':return {...studio.snapshot(),...(documentPageTask?{workJob:documentPageTask.job}:{}),project,labels,job,installJob,importJob:intake?.job||store.job,assistantJob:assistant.job,media:store.list().filter(a=>project.media.includes(a.id)),documents:documents.list().filter(a=>(project.documents||[]).includes(a.id)),contextMedia:store.list().filter(a=>(project.contextMedia||[]).includes(a.id)),compositionDocuments:documents.list().filter(a=>(project.compositionDocuments||[]).includes(a.id))};
+ case 'get':return {...studio.snapshot(),...(documentPageTask?{workJob:documentPageTask.job}:{}),project,labels,job,installJob,importReceipt,importJob:intake?.job||store.job,assistantJob:assistant.job,media:store.list().filter(a=>project.media.includes(a.id)),documents:documents.list().filter(a=>(project.documents||[]).includes(a.id)),contextMedia:store.list().filter(a=>(project.contextMedia||[]).includes(a.id)),compositionDocuments:documents.list().filter(a=>(project.compositionDocuments||[]).includes(a.id))};
  case 'storyboard-get':return storyboards.get(project,data.id);
  case 'storyboard-propose':{if(data.revision!==project.revision)throw Error('Le projet a changé.');const draft=storyboards.create(data.content,structuredClone(project),project,data.options||{});send({type:'storyboard',id:draft.id});return draft;}
  case 'storyboard-save':return storyboards.save(data,project);
@@ -192,7 +198,10 @@ async function dispatchAction(name,data={}){
  case 'work-job':return documentPageTask?.job||studio.action(name,data);
  case 'work-cancel':if(documentPageTask){documentPageTask.controller.abort();return true;}return studio.action(name,data);
  case 'intake-job':case 'media-job':return intake?.job||store.job;
- case 'intake-cancel':case 'media-cancel':intake?.cancel();store.cancel();return true;
+ case 'intake-cancel':case 'media-cancel':
+  if(intake?.job?.state==='running')return intake.cancel(data?.id);
+  if(data?.id!==undefined&&data.id!==store.job?.id)return false;
+  store.cancel();return true;
  case 'media-scene':return sceneFromMedia(store.get(data.id),project.fps);
  case 'split-scene':return splitScene(data.scene,data.time,project.fps);
  case 'save':return save(data.project,data.revision);
@@ -204,7 +213,7 @@ async function dispatchAction(name,data={}){
  case 'history':return history();
  case 'restore':{if(importBusy())throw Error('Attendez la fin de l’import avant de changer de projet.');if(!Number.isInteger(data.revision))throw Error('Révision invalide');const old=JSON.parse(fs.readFileSync(path.join(root,'history',data.revision+'.json')));
   if(old.studioId!==project.studioId){checkProjectChange(data.expectedRevision);return save(old,data.expectedRevision,Projects.boardsFor(root,old))}
-  return save(old,data.expectedRevision)}
+  const saved=save(old,data.expectedRevision);importReceipt=null;return saved}
  case 'tools':return toolStatus();
  case 'install':return install(data.id);
  case 'catalog':return catalog();
@@ -321,6 +330,16 @@ app.whenReady().then(async()=>{
   if(name==='update-install'){if(data?.revision!==project.revision)throw Error('Le projet a changé. Enregistrez avant de mettre à jour.');return updates.install();}
   if(updates.isInstalling)throw Error('Mise à jour en cours.');
   ipcInFlight++;try{
+  if(name==='save'&&data?.importReceipt){
+   const receipt=data.importReceipt,batch=intake.job;
+   const result=await action(name,data);
+   if(importReceipt&&batch?.id===receipt.id&&importReceipt.id===receipt.id){
+    for(const [key,limit] of [['media',batch.completed.length],['documents',batch.documents.length]]){
+     if(Number.isInteger(receipt[key])&&receipt[key]<=limit)importReceipt[key]=Math.max(importReceipt[key],receipt[key]);
+    }
+   }
+   return result;
+  }
   if(name==='account-status')return await connections.status(data?.refresh===true);
   if(name==='account-select')return await connections.select(data?.provider);
   if(name==='account-login')return await connections.login(data?.provider);
