@@ -13,6 +13,23 @@ test('mixed recursive folder and nested ZIP import real media/docs and ignore un
  assert.equal(final.state,'done',JSON.stringify(final.errors));assert.equal(final.progress,100);assert.equal(final.completed.length,1);assert.equal(final.documents.length,3);assert.equal(final.total,4);assert.equal(final.skipped,2);assert.deepEqual(final.errors,[]);
  assert.equal(f.store.get(final.completed[0]).name,'voix.wav');assert.ok(f.docs.list().some(a=>a.name==='données.csv'));assert.ok(events.every(e=>e.type==='intake'));assert.deepEqual(await fsp.readdir(intake.root),[]);assert.ok(await fsp.stat(path.join(f.input,'lot.zip')));
 });
+test('skipped names stay out of progress and recovery, including the first scan event',async t=>{
+ const f=await fixture(t),events=[],file=path.join(f.input,'ignore-me.bin');await fsp.writeFile(file,'unsupported');
+ const intake=new Intake(f.root,f.store,f.docs,e=>events.push(e.job));
+ intake.import([file]);const job=await intake.promise;
+ assert.equal(job.skipped,1);assert.equal(job.state,'done');assert.equal(job.total,0);
+ for(const event of [...events,intake.snapshot()]){
+  assert.equal(event.current,'');assert.equal('ignored' in event,false);assert.doesNotMatch(JSON.stringify(event),/ignore-me/);
+ }
+});
+test('a full document library gives one actionable batch error without a list of skipped names',async t=>{
+ const f=await fixture(t),intake=new Intake(f.root,f.store,f.docs);
+ for(let i=0;i<2000;i++)f.docs.assets.set(String(i),{});
+ for(const name of ['private-a.txt','private-b.txt'])await fsp.writeFile(path.join(f.input,name),name);
+ intake.import([f.input]);const job=await intake.promise;
+ assert.equal(job.state,'partial');assert.equal(job.errors.length,1);assert.equal(job.errors[0].code,'DOCUMENT_LIBRARY_FULL');
+ assert.doesNotMatch(JSON.stringify(intake.snapshot()),/private-/);
+});
 test('malicious ZIP paths, symlinks, declared bombs and duplicates cannot escape or discard a valid neighbour',async t=>{
  const f=await fixture(t),file=path.join(f.input,'malicious.zip');await zip(file,[{name:'safe.txt',data:'Traversal must not appear'},{name:'good.txt',data:'Good neighbour'},{name:'link.txt',data:'target',mode:0o120777},{name:'bomb.txt',data:'compressed'},{name:'GOOD.TXT',data:'duplicate'}]);
  const bytes=await fsp.readFile(file);for(let i=0;i<bytes.length-8;i++)if(bytes.subarray(i,i+8).toString()==='safe.txt')bytes.write('../x.txt',i);mutateEntry(bytes,'bomb.txt',(b,i)=>b.writeUInt32LE(512*1024**2,i+24));await fsp.writeFile(file,bytes);

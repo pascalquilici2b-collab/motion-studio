@@ -20,7 +20,14 @@ function choice(id,cls){const optional=(routing.optional||[]).includes(id),wrap=
 function renderSelection(){const focused=$('routing').contains(document.activeElement)?document.activeElement.dataset.module:null;$('routing').replaceChildren(...routeIds().map(id=>choice(id,'skill-choice')));if(focused)$('routing').querySelector('[data-module="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true})}
 async function calculate(mark=true,content,guard=()=>true){clearTimeout(routeTimer);routeTimer=null;const serial=++routeSerial,text=p.brief,project=p,gen=generation;routePromise=api.call('plan',{text,...(content?{content:structuredClone(content)}:{})}).then(result=>{if(serial!==routeSerial||p!==project||generation!==gen||p.brief!==text||!guard())return;routing=result;const before=JSON.stringify(p.modules);resolveModules();renderSelection();syncChecks();window.StoryboardUI?.routingChanged();if(mark&&before!==JSON.stringify(p.modules))changed(false)});return routePromise}
 let mediaReadSerial=0;
-async function refreshMedia(){const serial=++mediaReadSerial,items=await api.call('media-list');if(serial!==mediaReadSerial)return;library=items;mediaMap=new Map(library.map(a=>[a.id,a]));player.setAssets(library);renderLibrary()}
+async function refreshMedia(ids){
+ const serial=ids?mediaReadSerial:++mediaReadSerial;
+ const items=await api.call('media-list',ids?{ids}:undefined);
+ if(serial!==mediaReadSerial)return;
+ if(!ids)mediaMap=new Map();
+ for(const a of items)mediaMap.set(a.id,a);
+ library=[...mediaMap.values()];player.setAssets(library);renderLibrary(!!ids);
+}
 async function loadProject(value){
  clearTimeout(routeTimer);routeTimer=null;const serial=++routeSerial;p=value;p.moduleOverrides=p.moduleOverrides||{};p.documents=p.documents||[];p.contextMedia=p.contextMedia||[];p.compositionDocuments=p.compositionDocuments||[];selected=Math.min(selected,p.scenes.length-1);selection={type:'scene'};t=Math.min(t,Math.max(0,length()-1/p.fps));const text=p.brief;$('prompt').value=text;
  const result=await api.call('plan',{text});if(p!==value)return;if(serial===routeSerial&&p.brief===text){routing=result;resolveModules();}
@@ -34,7 +41,13 @@ function seek(time){playback(false);t=Math.max(0,Math.min(length()-1/p.fps,Math.
 function select(i){selected=Math.max(0,Math.min(i,p.scenes.length-1));selection={type:'scene'};seek(start(selected));renderScenes();renderTimeline();renderInspector()}
 function showTab(name){$('library').hidden=name!=='media';$('scenes').hidden=name!=='scenes';if($('documents'))$('documents').hidden=name!=='documents';for(const [id,value] of [['mediaTab','media'],['documentsTab','documents'],['scenesTab','scenes']]){if(!$(id))continue;$(id).setAttribute('aria-selected',name===value);$(id).tabIndex=name===value?0:-1}if(name==='documents')window.DocumentsUI?.render()}
 function mediaInfo(a){return a.name+'\n'+(a.kind==='audio'?'Audio':a.width+' × '+a.height)+(a.duration?' · '+a.duration.toFixed(2)+' s':'')+'\n'+(a.codec||'')+(a.hdrConverted?' · HDR converti en SDR':'')}
-function renderLibrary(){const body=$('library');body.replaceChildren();const assets=(p?.media||[]).map(id=>mediaMap.get(id)).filter(Boolean);if(!assets.length){const empty=el('div','empty-library');empty.append(button('Importer',pickMedia,'quiet','import'));body.append(empty);return}for(const a of assets){const card=el('div','asset-card');card.draggable=true;card.ondragstart=e=>e.dataTransfer.setData('application/x-motion-media',a.id);if(a.thumbnailUrl){const img=el('img');img.src=a.thumbnailUrl;img.alt='';card.append(img)}else{const wave=el('div','asset-audio');wave.append(UI.icon('music-2'));card.append(wave)}const caption=el('div','asset-caption'),name=el('span','asset-name',a.name),actions=el('div','asset-actions');actions.append(UI.info(a.name,mediaInfo(a)));const add=button('',()=>addMedia(a.id),'icon-button quiet','plus');add.setAttribute('aria-label','Ajouter '+a.name);actions.append(add);if(['image','video'].includes(a.kind)){const process=button('',()=>{const body=modal(a.name);if(a.kind==='image')body.append(button('Détourer',()=>processImage(a.id,'remove-background')));body.append(button(a.kind==='video'?'Agrandir ×2':'Agrandir ×4',()=>processImage(a.id,'upscale')))},'icon-button quiet','wand-sparkles');process.setAttribute('aria-label','Traiter '+a.name);actions.append(process)}caption.append(name,actions);card.append(caption);card.ondblclick=e=>{if(!e.target.closest('button'))addMedia(a.id).catch(fail)};body.append(card)}}
+function renderLibrary(append=false){
+ const body=$('library'),assets=(p?.media||[]).map(id=>mediaMap.get(id)).filter(Boolean);
+ // Keep mounted thumbnails, scroll position and drag targets during an import.
+ const retained=append&&body.children.length<=assets.length&&Array.from(body.children).every((card,i)=>card.dataset.assetId===assets[i].id);
+ const start=retained?body.children.length:0;
+ if(!retained)body.replaceChildren();
+ if(!assets.length){const empty=el('div','empty-library');empty.append(button('Importer',pickMedia,'quiet','import'));body.append(empty);return}for(const a of assets.slice(start)){const card=el('div','asset-card');card.dataset.assetId=a.id;card.draggable=true;card.ondragstart=e=>e.dataTransfer.setData('application/x-motion-media',a.id);if(a.thumbnailUrl){const img=el('img');img.loading='lazy';img.decoding='async';img.src=a.thumbnailUrl;img.alt='';card.append(img)}else{const wave=el('div','asset-audio');wave.append(UI.icon('music-2'));card.append(wave)}const caption=el('div','asset-caption'),name=el('span','asset-name',a.name),actions=el('div','asset-actions');actions.append(UI.info(a.name,mediaInfo(a)));const add=button('',()=>addMedia(a.id),'icon-button quiet','plus');add.setAttribute('aria-label','Ajouter '+a.name);actions.append(add);if(['image','video'].includes(a.kind)){const process=button('',()=>{const body=modal(a.name);if(a.kind==='image')body.append(button('Détourer',()=>processImage(a.id,'remove-background')));body.append(button(a.kind==='video'?'Agrandir ×2':'Agrandir ×4',()=>processImage(a.id,'upscale')))},'icon-button quiet','wand-sparkles');process.setAttribute('aria-label','Traiter '+a.name);actions.append(process)}caption.append(name,actions);card.append(caption);card.ondblclick=e=>{if(!e.target.closest('button'))addMedia(a.id).catch(fail)};body.append(card)}}
 async function addMedia(id,index=p.scenes.length){const a=mediaMap.get(id);if(!a)throw Error('Média introuvable');if(!p.media.includes(id))p.media.push(id);if(a.kind==='audio'){const track={id:crypto.randomUUID(),sourceId:id,start:Math.round(t*p.fps)/p.fps,in:0,duration:Math.floor(a.duration*p.fps)/p.fps,speed:1,volume:1,muted:false,fadeIn:0,fadeOut:0};p.audio.push(track);selection={type:'audio',id:track.id}}else{const s=await api.call('media-scene',{id});p.scenes.splice(index,0,s);selected=index;selection={type:'scene'};seek(start(index))}fields();renderLibrary();renderInspector();changed()}
 function dragTarget(target,index){target.ondragover=e=>{if([...e.dataTransfer.types].some(x=>x.startsWith('application/x-motion-'))){e.preventDefault();e.dataTransfer.dropEffect='move'}};target.ondrop=e=>{const id=e.dataTransfer.getData('application/x-motion-scene'),media=e.dataTransfer.getData('application/x-motion-media');if(!id&&!media)return;e.preventDefault();e.stopPropagation();if(media){addMedia(media,index).catch(fail);return}const from=p.scenes.findIndex(s=>s.id===id);if(from<0||from===index)return;const [s]=p.scenes.splice(from,1);const to=Math.min(index,p.scenes.length);p.scenes.splice(to,0,s);selected=to;selection={type:'scene'};renderInspector();changed()}}
 function renderScenes(){const body=$('scenes');body.replaceChildren();p.scenes.forEach((s,i)=>{const b=button('',()=>select(i),'scene'+(selected===i&&selection.type==='scene'?' selected':''));const a=mediaMap.get(s.sourceId);if(a?.thumbnailUrl){const img=el('img');img.src=a.thumbnailUrl;img.alt='';img.style.cssText='width:100%;aspect-ratio:16/9;object-fit:cover';b.append(img)}else{const c=el('canvas');c.setAttribute('aria-hidden','true');c.width=320;c.height=180;MotionFilm.draw(c,p,start(i)+Math.min(.8,s.duration/2));b.append(c)}const meta=el('div','scene-meta');meta.append(el('span','',(i+1)+' '+(s.title.replaceAll('\n',' ')||a?.name||'Plan')),el('span','',s.duration.toFixed(1)+' s'));b.append(meta);b.draggable=true;b.ondragstart=e=>e.dataTransfer.setData('application/x-motion-scene',s.id);dragTarget(b,i);body.append(b)})}
@@ -128,7 +141,6 @@ function showJobs(){
   if(kind==='import'&&job.unattached)block.append(el('p','job-errors',job.unattached+' élément(s) conservé(s) dans la bibliothèque uniquement. Limite de 1 000 références par catégorie.'));
   if(kind==='import'&&job.completed?.length)block.append(el('div','',job.completed.length+' média'+(job.completed.length>1?'s':'')));
   if(kind==='import'&&job.documents?.length)block.append(el('div','',job.documents.length+' document'+(job.documents.length>1?'s':'')));
-  if(kind==='import'&&job.skipped){const details=el('details'),summary=el('summary','','Fichiers ignorés · '+job.skipped);details.append(summary);if(job.ignored?.length)details.append(el('pre','',job.ignored.map(x=>typeof x==='string'?x:[x.name,x.reason].filter(Boolean).join(' : ')).join('\n')));block.append(details);}
   if(kind==='install'&&job.log){const details=el('details'),summary=el('summary','','Journal');summary.prepend(UI.icon('file-text'));details.open=job.state==='error';details.append(summary,el('pre','',job.log));block.append(details);}
   const actions=el('div','job-actions');
   if(kind!=='install'&&job.state==='running')actions.append(button('Annuler',()=>api.call({render:'cancel',assistant:'assistant-cancel',production:'production-cancel',work:'work-cancel'}[kind])));
@@ -203,8 +215,9 @@ function mountImport(block,job){
   percent.textContent=status.scan?'':status.percent+' %';
   paintTrack(track,status);
   if(status.scan)track.removeAttribute('aria-valuenow');else track.setAttribute('aria-valuenow',status.percent);
-  file.textContent=snapshot.current||'';file.title=file.textContent;
-  count.textContent=status.count+(snapshot.skipped?' · '+snapshot.skipped+' ignorés':'');
+  const name=status.scan?'':snapshot.current||'';
+  if(file.textContent!==name){file.textContent=name;file.title=name}
+  if(count.textContent!==status.count)count.textContent=status.count;
   if(snapshot.stopping)stop.disabled=true;
  }};
  importView.update(job);
@@ -231,19 +244,23 @@ async function importUpdate(job,intake=false){
  const current={...job,intake:intake||job.intake};jobs.import=current;
  let seen=importSeen.get(job.id);if(!seen){seen={media:new Set(),documents:new Set(),destination:job.destination};importSeen.set(job.id,seen);if(importSeen.size>20)importSeen.delete(importSeen.keys().next().value);}
  const mediaField=seen.destination==='context'?'contextMedia':'media',documentField=seen.destination==='composition'?'compositionDocuments':'documents';
- let added=false;for(const [kind,field,ids] of [['media',mediaField,job.completed||[]],['documents',documentField,job.documents||[]]]){
-  for(const id of ids){
+ const additions={media:[],documents:[]};
+ for(const [kind,field,ids] of [['media',mediaField,job.completed||[]],['documents',documentField,job.documents||[]]]){
+  // The importer only appends unique IDs. Avoid walking the saved prefix on every tick.
+  if(ids.length===seen[kind].size)continue;
+  const attached=new Set(p[field]);
+  for(const id of ids.slice(seen[kind].size)){
    if(seen[kind].has(id))continue;
    seen[kind].add(id);
-   if(p[field]?.includes(id))continue;
+   if(attached.has(id))continue;
    if(p[field]?.length>=1000){seen.unattached=(seen.unattached||0)+1;continue}
-   (p[field]??=[]).push(id);added=true;
+   (p[field]??=[]).push(id);additions[kind].push(id);
   }
  }
  // Merge only IDs, synchronously, before any asynchronous inventory read.
  current.unattached=seen.unattached||0;
  // Do not postpone a pending autosave on every progress event.
- if(added){if(dirty)editEpoch++;else changed(false)}
+ if(additions.media.length||additions.documents.length){if(dirty)editEpoch++;else changed(false)}
  updateJobIndicator();
  if(modalKind==='Opérations'&&$('modal').open){
   if(job.state==='running'&&importView?.id===job.id&&importView.block.isConnected)importView.update(job);
@@ -251,9 +268,12 @@ async function importUpdate(job,intake=false){
  }else if(previous?.id===job.id&&previous.state==='running'&&job.state!=='running'){
   const status={done:'Import terminé',partial:'Import partiel',cancelled:'Import arrêté',error:'Import interrompu'};
   const n=(job.completed?.length||0)+(job.documents?.length||0)-current.unattached;
-  message((status[job.state]||'Import')+' · '+n+(n===1?' élément':' éléments')+(current.unattached?' · Limite atteinte':'')+' · Détails dans Opérations');
+  const details=job.errors?.length||job.error||current.unattached?' · Détails dans Opérations':'';
+  if(n||job.state!=='done'||details)message((status[job.state]||'Import')+' · '+n+(n===1?' élément':' éléments')+(current.unattached?' · Limite atteinte':'')+details);
  }
- if(added){await refreshMedia();if(window.DocumentsUI)await DocumentsUI.refresh();}
+ if(additions.media.length)await refreshMedia(additions.media);
+ if(additions.documents.length&&window.DocumentsUI)await DocumentsUI.refresh(additions.documents);
+ else if(additions.media.length)window.DocumentsUI?.render(true);
 }
 function updateJobIndicator(){const running=Object.values(jobs).some(j=>j?.state==='running'||j?.stopping);$('jobsBtn').classList.toggle('busy',running);UI.setIcon($('jobsBtn'),running?'loader-circle':'activity');updateImportButton(jobs.import);$('exportBtn').disabled=jobs.render?.state==='running'||!!jobs.render?.stopping;$('generateBtn').disabled=jobs.assistant?.state==='running'||jobs.assistant?.stopping}
 async function init(){await Promise.all([document.fonts.load('400 16px "Source Sans 3"'),document.fonts.load('600 16px "Source Sans 3"')]);const state=await api.call('get');labels=state.labels;catalog=await api.call('catalog');jobs={import:state.intakeJob?{...state.intakeJob,intake:true}:state.importJob,render:state.job,assistant:state.assistantJob,production:state.productionJob,work:state.workJob,install:state.installJob};const pendingImport=resumeImport(jobs.import,state.importReceipt);await loadProject(state.project);updateJobIndicator();
@@ -268,7 +288,7 @@ async function init(){await Promise.all([document.fonts.load('400 16px "Source S
  $('exportBtn').onclick=async()=>{try{await flush();const job=await api.call('export');if(job)showJobs()}catch(e){fail(e)}};
  $('generateBtn').onclick=async()=>{try{if(window.followImport?.('Terminez ou arrêtez l’import avant de préparer le scénario.'))return;if(!window.StoryboardUI)throw Error('Préparation indisponible.');if(playing)playback(false);await StoryboardUI.prepare()}catch(e){fail(e)}};
  document.addEventListener('keydown',e=>{if($('modal').open||e.target.closest('input,textarea,select,button,a[href],summary,[contenteditable="true"],[role="button"],[role="slider"]'))return;if(e.code==='Space'){e.preventDefault();playback(!playing)}if(e.code==='ArrowLeft'){e.preventDefault();seek(t-1/p.fps)}if(e.code==='ArrowRight'){e.preventDefault();seek(t+1/p.fps)}});
- api.on(async event=>{try{if(event.type==='storyboard')window.StoryboardUI?.proposed(event.id);if(event.type==='closing'){playback(false);await flush();if(window.StoryboardUI?.beforeClose)await StoryboardUI.beforeClose();await api.call('close-ready');return}if(event.type==='project'&&window.ProjectUI?.busy){ProjectUI.defer(event.revision);return;}if(event.type==='project'&&!dirty){if(savePromise)await savePromise;const gen=generation,fresh=(await api.call('get')).project;if(!dirty&&gen===generation&&fresh.revision>p.revision){generation++;await loadProject(fresh)}}if(event.type==='project')void window.StoryboardUI?.projectChanged();if(event.type==='media-import'||event.type==='intake')await importUpdate(event.job,event.type==='intake');if(['job','assistant','production','work'].includes(event.type)){jobs[event.type==='job'?'render':event.type]=event.job;updateJobIndicator();if(event.type==='assistant')void window.StoryboardUI?.onJob(event.job);if(modalKind==='Opérations'&&$('modal').open)showJobs();if(event.job.state==='error'&&event.job.mode!=='storyboard')message(event.job.error||'Opération interrompue')}
+ api.on(async event=>{try{if(event.type==='storyboard')window.StoryboardUI?.proposed(event.id);if(event.type==='closing'){playback(false);await flush();if(window.StoryboardUI?.beforeClose)await StoryboardUI.beforeClose();await api.call('close-ready');return}if(event.type==='project'&&window.ProjectUI?.busy){ProjectUI.defer(event.revision);return;}if(event.type==='project'&&!dirty){if(savePromise)await savePromise;if(!dirty&&(!Number.isInteger(event.revision)||event.revision>p.revision)){const gen=generation,fresh=(await api.call('get')).project;if(!dirty&&gen===generation&&fresh.revision>p.revision){generation++;await loadProject(fresh)}}}if(event.type==='project')void window.StoryboardUI?.projectChanged();if(event.type==='media-import'||event.type==='intake')await importUpdate(event.job,event.type==='intake');if(['job','assistant','production','work'].includes(event.type)){jobs[event.type==='job'?'render':event.type]=event.job;updateJobIndicator();if(event.type==='assistant')void window.StoryboardUI?.onJob(event.job);if(modalKind==='Opérations'&&$('modal').open)showJobs();if(event.job.state==='error'&&event.job.mode!=='storyboard')message(event.job.error||'Opération interrompue')}
  if(event.type==='install'){jobs.install=event.job;updateJobIndicator();if(modalKind==='Opérations'&&$('modal').open)showJobs();}}catch(e){fail(e)}});
  // Catch an import which advanced or finished while the renderer was loading.
  const latestImport=await api.call('intake-job');

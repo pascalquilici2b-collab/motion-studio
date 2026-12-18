@@ -110,6 +110,11 @@ async function extract(file,format){
 if(!isMainThread){
  // Input is always local bytes. Never resolve document-controlled network URLs.
  globalThis.fetch=()=>Promise.reject(problem('DOCUMENT_UNSUPPORTED','Ressource externe interdite'));
- extract(workerData.file,workerData.format).then(result=>parentPort.postMessage(result),error=>parentPort.postMessage({error:String(error.message||error).slice(0,500),code:error.code||'DOCUMENT_EXTRACT'})).finally(()=>parentPort.close());
+ const run=async({file,format})=>{
+  try{return await extract(file,format)}
+  catch(error){return {error:String(error.message||error).slice(0,500),code:error.code||'DOCUMENT_EXTRACT'}}
+ };
+ if(workerData.batch)parentPort.on('message',async request=>parentPort.postMessage({id:request.id,result:await run(request)}));
+ else run(workerData).then(result=>parentPort.postMessage(result)).finally(()=>parentPort.close());
 }
 module.exports={extract};

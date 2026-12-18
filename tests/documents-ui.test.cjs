@@ -50,6 +50,42 @@ async function harness({project={},docs=[],media=[],handlers={}}={}){
 const textDoc={id:'txt',name:'Brief.txt',format:'txt',textContent:'Titre extrait\nUn extrait modifiable.',status:'ready'};
 const image={id:'img',name:'Image.png',kind:'image',url:'studio-media://asset/img/preview',width:320,height:180};
 
+test('import shows progress and real errors without skipped files, counts or review prompts',async()=>{
+ const h=await harness(),job={id:'lot',destination:'context',phase:'scan',state:'running',scanned:95,current:'hidden.xyz',skipped:91,ignored:[{name:'hidden.xyz',reason:'unsupported-format'}],completed:[],documents:[]};
+ const update=properties=>h.event({type:'intake',job:{...job,...properties}});
+ const clean=()=>assert.doesNotMatch(h.get('modalBody').textContent,/ignoré|91|hidden.xyz|unsupported-format/i);
+ await update({});h.run('showJobs()');clean();
+ await update({phase:'import',current:'image.png',total:4,processed:2,progress:50});clean();
+ assert.match(h.get('modalBody').textContent,/50 %/);assert.match(h.get('modalBody').textContent,/image.png/);
+ await update({state:'partial',current:'',errors:[{name:'image.png',error:'Conversion impossible'}]});clean();
+ assert.match(h.get('modalBody').textContent,/Conversion impossible/);
+ h.get('modal').close();
+ const silent={...job,id:'empty',current:''};
+ await h.event({type:'intake',job:silent});await h.event({type:'intake',job:{...silent,state:'done'}});
+ assert.doesNotMatch(h.get('status').textContent,/Opérations|ignoré|élément/);
+});
+
+test('progress only reads the new items and keeps previously mounted document and media cards',async()=>{
+ const h=await harness({handlers:{
+  'document-list':({ids}={})=>(ids||[]).map(id=>({...textDoc,id,name:id+'.txt'})),
+  'media-list':({ids}={})=>(ids||[]).map(id=>({...image,id,name:id+'.png'}))
+ }});
+ const update=(documents,completed=[])=>h.event({type:'intake',job:{id:'growing',state:'running',destination:'composition',documents,completed}});
+ h.calls.length=0;
+ await update(['a']);const first=h.get('documents').firstElementChild;
+ await update(['a','b']);await update(['a','b']);
+ assert.equal(h.get('documents').firstElementChild,first);
+ assert.equal(h.calls.some(c=>c.name==='media-list'),false);
+ await update(['a','b'],['x']);const thumb=h.get('library').firstElementChild;
+ await update(['a','b'],['x','y']);
+ assert.equal(h.get('library').firstElementChild,thumb);assert.equal(h.get('library').children.length,2);
+ assert.equal(h.get('documents').firstElementChild,first);
+ assert.deepEqual(h.calls.filter(c=>c.name.endsWith('-list')).map(c=>[...c.args.ids]),[['a'],['b'],['x'],['y']]);
+ await h.flush();h.calls.length=0;
+ await h.event({type:'project',revision:h.state().revision});
+ assert.ok(!h.calls.some(c=>c.name==='get'));assert.deepEqual(h.errors,[]);
+});
+
 test('only project memberships appear, counts update, transfers preserve both originals and context',async()=>{
  const h=await harness({project:{documents:['txt'],contextMedia:['img']},docs:[textDoc,{id:'global',name:'Hors projet.txt'}],media:[image]});
  assert.match(h.get('contextCount').textContent,/1 document · 1 média/);assert.doesNotMatch(h.get('contextDocuments').textContent,/Hors projet/);assert.equal(h.get('documents').textContent,'');

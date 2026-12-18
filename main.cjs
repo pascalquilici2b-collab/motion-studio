@@ -120,7 +120,7 @@ function startIntake(paths,destination){
  if(importBusy())throw Error('Un import est déjà en cours');
  const batch=intake.import(paths,{destination});
  importReceipt={id:batch.id,media:0,documents:0};
- return batch;
+ return intake.snapshot();
 }
 async function addDocumentPage(data){
  if(importBusy()||renderActive||studio.busy()||assistantPreparation||assistant?.active)throw Error('Une opération est déjà en cours.');
@@ -151,9 +151,16 @@ async function action(name,data={}){
  actionInFlight++;try{return await dispatchAction(name,data);}finally{actionInFlight--;}
 }
 async function dispatchAction(name,data={}){
+ if((name==='media-list'||name==='document-list')&&Array.isArray(data?.ids)&&data.ids.length>1000)throw Error('Sélection trop grande.');
  if(importBusy()&&['assistant-plan','assistant-run','process-media','production-import','restore'].includes(name))throw Error('Un import est en cours. Ouvrez Opérations pour le suivre ou l’arrêter.');
  switch(name){
- case 'get':return {...studio.snapshot(),...(documentPageTask?{workJob:documentPageTask.job}:{}),project,labels,job,installJob,importReceipt,importJob:intake?.job||store.job,assistantJob:assistant.job,media:store.list().filter(a=>project.media.includes(a.id)),documents:documents.list().filter(a=>(project.documents||[]).includes(a.id)),contextMedia:store.list().filter(a=>(project.contextMedia||[]).includes(a.id)),compositionDocuments:documents.list().filter(a=>(project.compositionDocuments||[]).includes(a.id))};
+ case 'get':{
+  const media=store.list(),docs=documents.list();
+  const selected=(items,ids)=>{const wanted=new Set(ids);return items.filter(item=>wanted.has(item.id))};
+  return {...studio.snapshot(),...(documentPageTask?{workJob:documentPageTask.job}:{}),project,labels,job,installJob,importReceipt,importJob:intake?.snapshot()||store.job,assistantJob:assistant.job,
+   media:selected(media,project.media),documents:selected(docs,project.documents),
+   contextMedia:selected(media,project.contextMedia),compositionDocuments:selected(docs,project.compositionDocuments)};
+ }
  case 'storyboard-get':return storyboards.get(project,data.id);
  case 'storyboard-propose':{if(data.revision!==project.revision)throw Error('Le projet a changé.');const draft=storyboards.create(data.content,structuredClone(project),project,data.options||{});send({type:'storyboard',id:draft.id});return draft;}
  case 'storyboard-save':return storyboards.save(data,project);
@@ -188,16 +195,16 @@ async function dispatchAction(name,data={}){
  }
  case 'assistant-job':return assistant.job;
  case 'assistant-cancel':assistantPreparation?.controller.abort();assistant.cancel();return true;
- case 'media-list':return store.list();
+ case 'media-list':return Array.isArray(data?.ids)?data.ids.map(id=>store.public(store.get(id))):store.list();
  case 'media-info':{const a=store.get(data.id);return {...store.public(a),originalPath:store.file(a.id,'original'),previewPath:store.file(a.id),audioPath:a.audio?store.file(a.id,'audio'):null}}
  case 'media-frames':return store.frames(data.id,data.times);
- case 'document-list':return documents.list();
+ case 'document-list':return Array.isArray(data?.ids)?data.ids.map(id=>documents.get(id)):documents.list();
  case 'document-info':{const a=documents.get(data.id);return {...a,textContent:fs.readFileSync(documents.file(data.id,'text'),'utf8')}}
  case 'document-context':return documents.context(project.documents||[]);
  case 'media-import':return startIntake(data.paths,data.destination);
  case 'work-job':return documentPageTask?.job||studio.action(name,data);
  case 'work-cancel':if(documentPageTask){documentPageTask.controller.abort();return true;}return studio.action(name,data);
- case 'intake-job':case 'media-job':return intake?.job||store.job;
+ case 'intake-job':case 'media-job':return intake?.snapshot()||store.job;
  case 'intake-cancel':case 'media-cancel':
   if(intake?.job?.state==='running')return intake.cancel(data?.id);
   if(data?.id!==undefined&&data.id!==store.job?.id)return false;

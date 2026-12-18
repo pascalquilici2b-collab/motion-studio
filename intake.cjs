@@ -19,13 +19,28 @@ class Intake{
   if(!this.job.stopping){this.job.stopping=true;this.controller.abort();this.emit()}
   return true;
  }
+ snapshot(){
+  if(!this.job)return null;
+  // Diagnostics stay local. Keep cumulative IDs for recovery after a reload.
+  const {ignored,...job}=this.job;
+  return job;
+ }
  emit(force=true){
   // Snapshots include all completed IDs. Bound IPC and inventory refreshes on large lots.
   const now=performance.now();if(!force&&now-this.lastUpdate<200)return;
   this.lastUpdate=now;this.job.sequence++;
-  try{this.notify({type:'intake',job:structuredClone(this.job)})}catch{}
+  try{this.notify({type:'intake',job:structuredClone(this.snapshot())})}catch{}
  }
- ignore(name,reason){this.job.skipped++;if(this.job.ignored.length<LIMITS.ignored)this.job.ignored.push({name:nameOf(name),reason})}
+ reportOnce(error){
+  if(!this.job.errors.some(item=>item.code===error.code))this.recordError('Import',error);
+ }
+ ignore(name,reason){
+  this.job.skipped++;
+  if(this.job.ignored.length<LIMITS.ignored)this.job.ignored.push({name:nameOf(name),reason});
+  if(['file-count-limit','entry-count-limit','archive-entry-limit','expanded-size-limit'].includes(reason)){
+   this.reportOnce(problem('INTAKE_LIMIT','Limite du lot atteinte. Importez le dossier en plusieurs fois.'));
+  }
+ }
  fatal(error){
   if(['ENOSPC','EDQUOT','EIO','EROFS','EMFILE','ENFILE','ENOMEM'].includes(error.code))return true;
   if(['EACCES','EPERM','ENOTDIR','EEXIST'].includes(error.code)&&error.path){const file=path.resolve(error.path);return [this.root,this.store.root,this.documents.root].some(root=>root&&(file===path.resolve(root)||inside(path.resolve(root),file)))}
@@ -41,10 +56,10 @@ class Intake{
   this.promise=this.work(paths,signal);return this.job;
  }
  async work(paths,signal){
-  const queue=[],seen=new Set();let nodes=0,expanded=0,stage=null,failure=null;
+  const queue=[],seen=new Set();let nodes=0,expanded=0,stage=null,failure=null,batch=null,lastEntry='';
   const count=label=>{
    if(++nodes>LIMITS.entries)throw problem('INTAKE_LIMIT','Limite de fichiers atteinte');
-   this.job.scanned=nodes;this.job.current=nameOf(label);this.emit(nodes===1);
+   lastEntry=label;this.job.scanned=nodes;this.emit(nodes===1);
   };
   const enqueue=(file,name)=>{if(queue.length>=LIMITS.files){this.ignore(name,'file-count-limit');return}queue.push({file,name,kind:kindOf(file)})};
   const scanZip=async(file,name,depth)=>{
@@ -97,8 +112,10 @@ class Intake{
   try{
    aborted(signal);await fsp.mkdir(this.root,{recursive:true});if((await fsp.lstat(this.root)).isSymbolicLink())throw problem('INTAKE_STORAGE','Dossier d’import non autorisé');
    stage=path.join(this.root,crypto.randomUUID());await fsp.mkdir(stage);
-   try{for(const file of paths)await scan(file)}catch(e){if(e.code==='INTAKE_LIMIT')this.ignore(this.job.current,'entry-count-limit');else throw e}
+   try{for(const file of paths)await scan(file)}catch(e){if(e.code==='INTAKE_LIMIT')this.ignore(lastEntry,'entry-count-limit');else throw e}
    aborted(signal);this.job.phase='import';this.job.total=queue.length;
+   if(queue.some(item=>item.kind==='document'))batch=this.documents.createBatch?.(signal);
+   const imported={document:new Set(),media:new Set()};
    for(let i=0;i<queue.length;i++){
     aborted(signal);const item=queue[i];this.job.current=nameOf(item.name);this.emit(i===0);
     try{
@@ -107,16 +124,22 @@ class Intake{
       const percent=Math.floor((i+Math.max(0,Math.min(1,value)))/queue.length*100);
       this.job.progress=Math.max(this.job.progress,Math.min(99,percent));this.emit(false);
      };
-     const asset=item.kind==='document'?await this.documents.importOne(item.file,signal,item.name):await this.store.importOne(item.file,signal,progress);
-     const ids=item.kind==='document'?this.job.documents:this.job.completed;if(!ids.includes(asset.id))ids.push(asset.id);
+     const asset=item.kind==='document'?await (batch||this.documents).importOne(item.file,signal,item.name):await this.store.importOne(item.file,signal,progress);
+     if(!imported[item.kind].has(asset.id)){
+      imported[item.kind].add(asset.id);
+      (item.kind==='document'?this.job.documents:this.job.completed).push(asset.id);
+     }
     }catch(e){
      if(signal.aborted||this.fatal(e))throw e;
-     if(/^DOCUMENT_(UNSUPPORTED|LIMIT|EXTRACT|TIMEOUT|CHANGED)$/.test(e.code||'')||['ENOENT','EACCES'].includes(e.code))this.ignore(item.name,e.code==='DOCUMENT_TIMEOUT'?'extraction-timeout':'unreadable-file');else this.recordError(item.name,e);
+     if(['DOCUMENT_LIBRARY_FULL','DOCUMENT_TIMEOUT'].includes(e.code))this.reportOnce(e);
+     else if(/^DOCUMENT_(UNSUPPORTED|LIMIT|EXTRACT|CHANGED)$/.test(e.code||'')||['ENOENT','EACCES'].includes(e.code))this.ignore(item.name,'unreadable-file');
+     else this.recordError(item.name,e);
     }
     this.job.processed=i+1;this.job.progress=Math.min(99,Math.floor((i+1)/queue.length*100));this.emit(false);
    }
   }catch(e){failure=e;if(!signal.aborted)this.recordError(this.job.current||'Import',e)}
   finally{
+   if(batch)try{await batch.close()}catch(e){failure=e;this.recordError('Import',e)}
    if(stage){try{
     if(path.dirname(stage)!==this.root||!inside(await fsp.realpath(this.root),await fsp.realpath(stage))||(await fsp.lstat(stage)).isSymbolicLink())throw problem('INTAKE_STORAGE','Nettoyage du dossier temporaire refusé');
     await fsp.rm(stage,{recursive:true,force:true});

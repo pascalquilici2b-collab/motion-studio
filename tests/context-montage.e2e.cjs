@@ -74,7 +74,9 @@ if(process.versions.electron&&process.type==='browser'&&process.argv.includes('-
    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1050,720));await page.waitForTimeout(150);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    // The dialog may close, but the same real folder import must stay reachable.
    const lot=path.join(data,'long-folder');fs.mkdirSync(lot);
-   for(let i=0;i<180;i++)fs.writeFileSync(path.join(lot,i+'.txt'),'Essai de progression '+i);
+   const lotSize=400; // Allow time for the background round trip on faster machines.
+   for(let i=0;i<lotSize;i++)fs.writeFileSync(path.join(lot,i+'.txt'),'Essai de progression '+i);
+   fs.writeFileSync(path.join(lot,'unsupported.xyz'),'');
    await app.evaluate(({dialog},folder)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[folder]});},lot);
    await page.locator('#contextAdd').click();await page.getByRole('button',{name:'Dossier',exact:true}).click();
    const stop=modal.getByRole('button',{name:'Arrêter l’import'}),background=modal.getByRole('button',{name:'Continuer en arrière-plan'});
@@ -88,13 +90,15 @@ if(process.versions.electron&&process.type==='browser'&&process.argv.includes('-
    await page.locator('#pickMedia').click();await stop.waitFor();
    await page.waitForFunction(()=>Number(document.querySelector('.import-track[role=progressbar]')?.getAttribute('aria-valuenow'))>0);
    const beforeStop=await call('intake-job');assert.equal(beforeStop.id,firstJob.id);assert.ok(beforeStop.documents.length>0);
+   assert.doesNotMatch(await modal.textContent(),/ignoré|unsupported\.xyz/i);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    assert.equal(await page.locator('.import-track[role=progressbar] span').evaluate(e=>e.clientWidth>0&&getComputedStyle(e).backgroundColor!==getComputedStyle(e.parentElement).backgroundColor),true);
    await page.screenshot({path:path.join(data,'import.png')});
    await stop.click();
    const stopped=await poll(()=>call('intake-job'),j=>j?.state!=='running','stop import');
    assert.equal(stopped.state,'cancelled');assert.equal(stopped.id,firstJob.id);
-   assert.ok(stopped.documents.length<180);assert.equal(fs.readdirSync(lot).length,180);
+   assert.ok(stopped.documents.length<lotSize);assert.equal(fs.readdirSync(lot).length,lotSize+1);
+   assert.doesNotMatch(await modal.textContent(),/ignoré|unsupported\.xyz/i);
    await page.locator('#importTrack').waitFor({state:'hidden'});await close();await save();
    const afterStop=await project();assert.equal(afterStop.name,'Montage en cours');
    assert.ok(stopped.documents.every(id=>afterStop.documents.includes(id)&&!afterStop.compositionDocuments.includes(id)));

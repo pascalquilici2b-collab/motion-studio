@@ -1,4 +1,4 @@
-# Motion Studio 0.12.2
+# Motion Studio 0.12.3
 
 ## Projets
 
@@ -24,7 +24,7 @@ Les versions 0.6 et précédentes doivent installer une première fois la versio
 Installer Motion-Studio-Setup.exe depuis la dernière version GitHub sur Windows x64. L’application inclut les moteurs de lecture, conversion, HEIC et export ; aucun FFmpeg système n’est requis. Ouvrir Motion Studio depuis le bureau.
 
 ## Importer et monter
-Contexte et Montage disposent chacun de leur bouton Ajouter et acceptent des fichiers, dossiers et ZIP. Contexte conserve les documents, images, vidéos et sons qui guident la création ; ils ne deviennent pas des plans. Montage range les éléments utilisables dans Médias, Documents et Plans. Le glisser-déposer conserve la destination choisie au début de l’import. Les fichiers sans lecteur adapté sont ignorés sans alerte bloquante ; leur nombre reste visible dans Opérations. Les originaux des fichiers retenus sont copiés et conservés. Une annulation garde les éléments déjà importés.
+Contexte et Montage disposent chacun de leur bouton Ajouter et acceptent des fichiers, dossiers et ZIP. Contexte conserve les documents, images, vidéos et sons qui guident la création ; ils ne deviennent pas des plans. Montage range les éléments utilisables dans Médias, Documents et Plans. Le glisser-déposer conserve la destination choisie au début de l’import. Le suivi affiche les éléments importés et les erreurs à traiter. Les fichiers écartés restent invisibles. Les originaux des fichiers retenus sont copiés et conservés. Une annulation garde les éléments déjà importés.
 
 Pendant l’analyse d’un dossier, la barre colorée défile et le compteur indique les éléments examinés. Une fois la liste établie, le studio affiche le pourcentage du lot et le fichier en cours. **Continuer en arrière-plan** ou fermer Opérations permet de poursuivre le montage tant que l’application reste ouverte. Le bouton d’import en haut de la fenêtre indique l’avancement. Cliquez dessus, sur **Ajouter** ou sur **Opérations** pour retrouver le suivi et **Arrêter l’import**. Les éléments déjà importés restent disponibles dans leur destination. Attendez la fin de l’arrêt avant de lancer un autre lot.
 

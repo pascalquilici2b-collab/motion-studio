@@ -272,7 +272,7 @@ async function harness({realDelivery = false, failRenderLoad = false, holdRender
     './media.cjs': {MediaStore, FF: () => 'QA_FFMPEG', extensions: ['mp4', 'png'], probe: async () => { throw Error('Unexpected real delivery probe'); }, run: async () => { throw Error('Unexpected encoder run'); }},
     './documents.cjs': {Documents:class {constructor(){this.assets=new Map();h.documents=this;}list(){return [...this.assets.values()];}get(id){if(!this.assets.has(id))throw Error('Missing document '+id);return this.assets.get(id);}context(){return []}}},
     './document-visuals.cjs': {renderDocumentPage:options=>h.renderDocumentPage(options)},
-    './intake.cjs': {Intake:class {constructor(root,store){this.store=store;h.intake=this;}get job(){return this.store.job;}import(paths){return this.store.import(paths);}cancel(){this.store.cancel();}}},
+    './intake.cjs': {Intake:class {constructor(root,store){this.store=store;h.intake=this;}get job(){return this.store.job;}snapshot(){return this.job;}import(paths){return this.store.import(paths);}cancel(){this.store.cancel();}}},
     './recommendations.cjs': {recommend:({project,hardware})=>require('../hardware.cjs').route(require('../core.cjs').plan(project.brief),project.brief,hardware)},
     './assistant-accounts.cjs': {Accounts:class {}},
     './local-assistant.cjs': {},

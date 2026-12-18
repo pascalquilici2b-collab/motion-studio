@@ -1,6 +1,7 @@
 (() => {
  'use strict';
- let items=[],error='',serial=0;
+ const catalog=new Map(),mounted=new WeakMap();
+ let error='',serial=0;
  const name=d=>d.name||d.filename||'Document';
  const ids=field=>[...new Set(p[field]||[])];
  const plural=(n,word)=>n+' '+word+(n>1?'s':'');
@@ -21,45 +22,64 @@
   },'x');remove.dataset.tip='Retirer la sélection. L’original est conservé.';
   actions.append(promote,remove);return actions;
  }
- function renderDocuments(body,field){
-  if(!body)return;body.replaceChildren();
+ // Keep a stable prefix only while the project, metadata and cross-list actions match.
+ function pending(body,field,other,lookup,append){
+  const list=ids(field),selected=new Set(p[other]),previous=mounted.get(body);
+  const keep=append&&!error&&previous?.project===p&&previous.rows.length<=list.length&&
+   previous.rows.every(({id,item,also},i)=>id===list[i]&&item===lookup.get(id)&&also===selected.has(id));
+  const rows=keep?previous.rows:[];
+  if(!keep)body.replaceChildren();
+  const next=list.slice(rows.length);
+  for(const id of next)rows.push({id,item:lookup.get(id),also:selected.has(id)});
+  if(error)mounted.delete(body);else mounted.set(body,{project:p,rows});
+  return next;
+ }
+ function renderDocuments(body,field,append){
+  if(!body)return;
+  const other=field==='documents'?'compositionDocuments':'documents';
+  const next=pending(body,field,other,catalog,append);
   if(error){const notice=el('p','job-errors',error);notice.setAttribute('role','alert');body.append(notice);}
-  const catalog=new Map(items.map(d=>[d.id,d]));
-  for(const id of ids(field)){
+  for(const id of next){
    const known=catalog.get(id),d=known||{id,name:'Document indisponible'},card=el('div','document-card');card.dataset.documentId=id;
    const open=action(name(d),'Ouvrir '+name(d),()=>preview(d,field),'file-text');open.className='quiet document-name';open.disabled=!known;
    card.append(open);
    const status=d.status==='encrypted'?'Chiffré':d.status==='no-extracted-text'?'Sans texte':'';
    if(status)card.append(el('span','document-status',status));
-   card.append(selectionAction(d,field,field==='documents'?'compositionDocuments':'documents'));body.append(card);
+   card.append(selectionAction(d,field,other));body.append(card);
   }
  }
- function renderMedia(){
-  const body=$('contextMedia');if(!body)return;body.replaceChildren();
-  for(const id of ids('contextMedia')){
+ function renderMedia(append){
+  const body=$('contextMedia');if(!body)return;
+  for(const id of pending(body,'contextMedia','media',mediaMap,append)){
    const known=mediaMap.get(id),d=known||{id,name:'Média indisponible'},card=el('div','reference-card');card.dataset.mediaId=id;
    const open=action(name(d),'Ouvrir '+name(d),()=>previewMedia(d),d.kind==='audio'?'music-2':'images');open.className='quiet document-name';open.disabled=!known;
    card.append(open,selectionAction(d,'contextMedia','media',true));body.append(card);
   }
  }
- function render(){
+ function render(append=false){
   if(!p)return;
   // Replacing a hovered card cannot leave a floating tooltip across the
   // neighbouring action. The detached node never gets a pointerout.
   window.UI?.hideTooltip?.();
   const active=document.activeElement,focus=active?.dataset?.referenceAction;
-  renderDocuments($('contextDocuments'),'documents');renderDocuments($('documents'),'compositionDocuments');renderMedia();
+  renderDocuments($('contextDocuments'),'documents',append);renderDocuments($('documents'),'compositionDocuments',append);renderMedia(append);
   if($('contextCount'))$('contextCount').textContent=plural(ids('documents').length,'document')+' · '+plural(ids('contextMedia').length,'média');
   if(focus&&!active.isConnected){
    const next=document.querySelector('[data-reference-action="'+CSS.escape(focus)+'"]');
    (next&&!next.disabled?next:$('contextAdd'))?.focus({preventScroll:true});
   }
  }
- async function refresh(){
-  const request=++serial;
-  try{const result=await api.call('document-list');if(request!==serial)return;items=Array.isArray(result)?result:[];error='';}
+ async function refresh(added){
+  const request=added?serial:++serial;
+  try{
+   const result=await api.call('document-list',added?{ids:added}:undefined);
+   if(request!==serial)return;
+   if(!added)catalog.clear();
+   for(const d of result||[])catalog.set(d.id,d);
+   error='';
+  }
   catch(e){if(request!==serial)return;error=e.message||String(e);}
-  render();
+  render(!!added);
  }
  function previewMedia(d){
   if(!(p.contextMedia||[]).includes(d.id))return;

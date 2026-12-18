@@ -2,6 +2,7 @@
 const fs=require('node:fs'),fsp=fs.promises,path=require('node:path'),crypto=require('node:crypto');
 const {Worker}=require('node:worker_threads'),{Transform}=require('node:stream'),{pipeline}=require('node:stream/promises');
 const MAX_FILE=64*1024**2,MAX_TEXT=200000,MAX_TEXT_BYTES=MAX_TEXT*4,MAX_DOCUMENTS=2000;
+const EXTRACTION_TIMEOUT=30000,FILES_PER_WORKER=32;
 const extensions=['pdf','docx','pptx','xlsx','odt','txt','md','csv','json','html','htm','rtf'];
 const idPattern=/^[a-f0-9]{64}$/;
 function problem(code,message){return Object.assign(new Error(message),{code})}
@@ -84,21 +85,63 @@ async function readEntry(zip,entry,target,{signal,maxBytes=MAX_FILE}={}){
  const chunks=[];const sink=new Transform({transform(chunk,encoding,callback){chunks.push(chunk);callback()}});
  await pipeline(stream,guard,sink,{signal});return Buffer.concat(chunks,count);
 }
-function extract(file,format,signal,{timeout=30000,WorkerClass=Worker}={}){
+function startWorker(workerData,WorkerClass=Worker){
+ const worker=new WorkerClass(path.join(__dirname,'document-worker.cjs'),{workerData,resourceLimits:{maxOldGenerationSizeMb:256,stackSizeMb:4},stdout:true,stderr:true});
+ worker.stdout?.resume();worker.stderr?.resume();return worker;
+}
+function resultError(r){
+ if(r?.error)return problem(r.code||'DOCUMENT_EXTRACT',String(r.error).slice(0,500));
+ if(!r||typeof r.text!=='string'||r.text.length>MAX_TEXT||typeof r.truncated!=='boolean'||!['ready','no-extracted-text','encrypted'].includes(r.status))return problem('DOCUMENT_EXTRACT','Résultat d’extraction invalide');
+}
+function extractionTimeout(){return problem('DOCUMENT_TIMEOUT','Extraction interrompue après 30 secondes')}
+function extract(file,format,signal,{timeout=EXTRACTION_TIMEOUT,WorkerClass=Worker}={}){
  aborted(signal);
  return new Promise((resolve,reject)=>{
-  const worker=new WorkerClass(path.join(__dirname,'document-worker.cjs'),{workerData:{file,format,maxText:MAX_TEXT,maxFile:MAX_FILE},resourceLimits:{maxOldGenerationSizeMb:256,stackSizeMb:4},stdout:true,stderr:true});
+  const worker=startWorker({file,format,maxText:MAX_TEXT,maxFile:MAX_FILE},WorkerClass);
   let result,error,stopping=false,settled=false;
-  worker.stdout?.resume();worker.stderr?.resume();
   const finish=()=>{if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);if(error)reject(error);else if(!result)reject(problem('DOCUMENT_EXTRACT','Extraction interrompue'));else resolve(result)};
   const stop=e=>{if(stopping||settled)return;stopping=true;error=e;worker.terminate().then(finish,e=>{error=e;finish()})};
   const abort=()=>stop(problem('ABORT_ERR','Import annulé'));
-  const timer=setTimeout(()=>stop(problem('DOCUMENT_TIMEOUT','Extraction interrompue après 30 secondes')),timeout);
+  const timer=setTimeout(()=>stop(extractionTimeout()),timeout);
   signal?.addEventListener('abort',abort,{once:true});
-  worker.on('message',r=>{if(stopping)return;if(r?.error){error=problem(r.code||'DOCUMENT_EXTRACT',String(r.error).slice(0,500));return}if(!r||typeof r.text!=='string'||r.text.length>MAX_TEXT||typeof r.truncated!=='boolean'||!['ready','no-extracted-text','encrypted'].includes(r.status)){stop(problem('DOCUMENT_EXTRACT','Résultat d’extraction invalide'));return}result=r});
+  worker.on('message',r=>{if(stopping)return;const issue=resultError(r);if(r?.error)error=issue;else if(issue)stop(issue);else result=r});
   worker.once('error',e=>{if(!stopping)error=e});worker.once('exit',code=>{if(code&&!error)error=problem('DOCUMENT_EXTRACT','Extraction interrompue');finish()});
   if(signal?.aborted)abort();
  });
+}
+// The library queue allows only one outstanding request, including across batches.
+function batchExtractor(){
+ let worker,count,rejectCurrent;
+ async function stop(){
+  const current=worker;worker=null;
+  if(current)await current.terminate();
+ }
+ async function run(file,format,signal){
+  aborted(signal);
+  if(!worker){
+   const current=worker=startWorker({batch:true});count=0;
+   current.once('error',e=>rejectCurrent?.(e));
+   current.once('exit',()=>{
+    if(worker===current){worker=null;rejectCurrent?.(problem('DOCUMENT_EXTRACT','Extraction interrompue'))}
+   });
+  }
+  const id=++count,abort=()=>rejectCurrent(problem('ABORT_ERR','Import annulé'));
+  let timer;
+  try{
+   const reply=await new Promise((resolve,reject)=>{
+    rejectCurrent=reject;timer=setTimeout(()=>reject(extractionTimeout()),EXTRACTION_TIMEOUT);
+    signal.addEventListener('abort',abort,{once:true});
+    worker.once('message',resolve);
+    if(signal.aborted)abort();else worker.postMessage({id,file,format});
+   });
+   if(reply?.id!==id)throw problem('DOCUMENT_EXTRACT','Réponse d’extraction inattendue');
+   const issue=resultError(reply.result);if(issue)throw issue;
+   if(count>=FILES_PER_WORKER)await stop();
+   return reply.result;
+  }catch(e){await stop();throw e}
+  finally{clearTimeout(timer);signal.removeEventListener('abort',abort);rejectCurrent=null}
+ }
+ return {run,stop};
 }
 async function removeOwned(root,dir){
  if(path.dirname(dir)!==root||!/^\.(pending|previous)-[a-f0-9-]+$/.test(path.basename(dir)))throw problem('DOCUMENT_INVALID','Nettoyage non autorisé');
@@ -130,12 +173,34 @@ class Documents{
   return result;
  }
  persist(){
-  if(this.assets.size>MAX_DOCUMENTS)throw problem('DOCUMENT_LIMIT','Bibliothèque de références pleine');
-  const data=JSON.stringify(this.list(),null,2);if(Buffer.byteLength(data)>5*1024**2)throw problem('DOCUMENT_LIMIT','Registre de références trop volumineux');
+  if(this.assets.size>MAX_DOCUMENTS)throw problem('DOCUMENT_LIBRARY_FULL','Bibliothèque de références pleine');
+  const data=JSON.stringify(this.list(),null,2);if(Buffer.byteLength(data)>5*1024**2)throw problem('DOCUMENT_LIBRARY_FULL','Registre de références trop volumineux');
   const tmp=this.index+'.'+crypto.randomUUID()+'.tmp';try{fs.writeFileSync(tmp,data,{flag:'wx'});fs.renameSync(tmp,this.index)}finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}
  }
- importOne(input,signal,displayName){const task=this.tail.then(()=>this._import(input,signal,displayName));this.tail=task.catch(()=>{});return task}
- async _import(input,signal,displayName){
+ importOne(input,signal,displayName,extractor=extract){
+  const task=this.tail.then(()=>this._import(input,signal,displayName,extractor));this.tail=task.catch(()=>{});return task;
+ }
+ createBatch(signal){
+  const controller=new AbortController(),extractor=batchExtractor();
+  let last=Promise.resolve(),closing;
+  const close=()=>{
+   if(!closing){
+    signal?.removeEventListener('abort',close);
+    closing=last.then(extractor.stop);
+    controller.abort();
+   }
+   return closing;
+  };
+  if(signal?.aborted)close();else signal?.addEventListener('abort',close,{once:true});
+  const importOne=(input,itemSignal,displayName)=>{
+   if(closing)return Promise.reject(problem('ABORT_ERR','Import annulé'));
+   const effective=itemSignal&&itemSignal!==signal?AbortSignal.any([controller.signal,itemSignal]):controller.signal;
+   const task=this.importOne(input,effective,displayName,extractor.run);
+   last=task.catch(()=>{});return task;
+  };
+  return {importOne,close};
+ }
+ async _import(input,signal,displayName,extractor){
   aborted(signal);if(typeof input!=='string'||!path.isAbsolute(input))throw problem('DOCUMENT_INVALID','Chemin de document invalide');
   const format=formatOf(input);if(!format)throw problem('DOCUMENT_UNSUPPORTED','Format de référence non pris en charge');
   const stat=await fsp.lstat(input);if(stat.isSymbolicLink()||!stat.isFile())throw problem('DOCUMENT_UNSUPPORTED','Lien ou fichier spécial ignoré');if(stat.size>MAX_FILE)throw problem('DOCUMENT_LIMIT','Référence supérieure à 64 Mo');
@@ -148,8 +213,8 @@ class Documents{
    const after=await fsp.lstat(input);if(after.isSymbolicLink()||bytes!==stat.size||after.size!==stat.size||after.mtimeMs!==stat.mtimeMs||after.ino!==stat.ino)throw problem('DOCUMENT_CHANGED','Le document a changé pendant l’import');
    const id=digest.digest('hex');destination=safeDirectory(this.root,id);
    if(this.assets.has(id)){try{await verifyDocument(this.get(id),destination,signal);return this.get(id)}catch(e){if(signal?.aborted)throw e;if(['EACCES','EPERM','EIO'].includes(e.code))throw e}}
-   if(this.assets.size>=MAX_DOCUMENTS&&!this.assets.has(id))throw problem('DOCUMENT_LIMIT','Bibliothèque de références pleine');
-   const result=await extract(copy,format,signal),text=result.text.trim(),buffer=Buffer.from(text,'utf8');aborted(signal);
+   if(this.assets.size>=MAX_DOCUMENTS&&!this.assets.has(id))throw problem('DOCUMENT_LIBRARY_FULL','Bibliothèque de références pleine');
+   const result=await extractor(copy,format,signal),text=result.text.trim(),buffer=Buffer.from(text,'utf8');aborted(signal);
    const a=validateDocument({id,name:cleanName(displayName||path.basename(input)),format,bytes,original,text:'content.txt',chars:text.length,textBytes:buffer.length,textSha256:crypto.createHash('sha256').update(buffer).digest('hex'),truncated:result.truncated,readable:!!text,status:text?'ready':result.status==='encrypted'?'encrypted':'no-extracted-text',createdAt:new Date().toISOString(),extractionVersion:1});
    await fsp.writeFile(path.join(stage,a.text),buffer,{flag:'wx'});await fsp.writeFile(path.join(stage,'metadata.json'),JSON.stringify(a,null,2),{flag:'wx'});aborted(signal);
    if(fs.existsSync(destination)){safeDirectory(this.root,id);previous=path.join(this.root,'.previous-'+crypto.randomUUID());await fsp.rename(destination,previous)}

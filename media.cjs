@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('node:fs'),fsp=fs.promises,path=require('node:path'),crypto=require('node:crypto'),{spawn}=require('node:child_process'),{Worker}=require('node:worker_threads');
 const {pipeline}=require('node:stream/promises');
+const os=require('node:os');
 const videoExtensions=['mp4','mov','m4v','mkv','webm','avi','mts','m2ts','ts','mpeg','mpg','wmv','flv','3gp','mxf','ogv'];
 const imageExtensions=['png','jpg','jpeg','webp','gif','bmp','tif','tiff','heic','heif','avif'];
 const audioExtensions=['wav','wave','mp3','m4a','aac','aiff','aif','flac','ogg','opus','wma'];
@@ -9,10 +10,12 @@ const FF=()=>require('ffmpeg-static').replace('app.asar','app.asar.unpacked');
 const FP=()=>path.join(path.dirname(require.resolve('@ffprobe-installer/win32-x64/package.json')),'ffprobe.exe').replace('app.asar','app.asar.unpacked');
 function cancelled(){return Object.assign(Error('Opération annulée'),{code:'ABORT_ERR'})}
 function checkCancelled(signal){if(signal?.aborted)throw cancelled()}
-function run(binary,args,{signal,onProgress,maxOutput=4000000}={}){
+function run(binary,args,{signal,onProgress,maxOutput=4000000,background=false}={}){
  return new Promise((resolve,reject)=>{
   checkCancelled(signal);
   const child=spawn(binary,args,{windowsHide:true,stdio:['ignore','pipe','pipe']});
+  // Keep the editor responsive under load without changing the app's priority.
+  if(background&&child.pid)try{os.setPriority(child.pid,os.constants.priority.PRIORITY_BELOW_NORMAL)}catch{}
   let out='',err='',pending='',failure=null;
   const abort=()=>child.kill();
   signal?.addEventListener('abort',abort,{once:true});
@@ -159,24 +162,30 @@ class MediaStore{
   const info=await probe(source,signal),v=info.streams.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic),a=info.streams.find(s=>s.codec_type==='audio');let kind=imageExtensions.includes(ext)?(ext==='gif'&&numeric(info.format.duration)>0?'video':'image'):v?'video':a?'audio':null;if(!kind)throw Error('Aucune image ni piste audio reconnue');if(kind==='image'&&!v)throw Error('Image non reconnue');
   const duration=kind==='image'?0:kind==='video'?(numeric(v?.duration)||Math.max(0,numeric(info.format.duration)-Math.max(0,numeric(v?.start_time)-numeric(info.format.start_time)))):Math.max(numeric(info.format.duration),numeric(a?.duration));if(kind!=='image'&&(!duration||duration>14400))throw Error('Durée non reconnue ou supérieure à 4 heures');const args=['-y','-nostdin','-v','error','-protocol_whitelist','file,pipe','-i',source];let preview,thumbnail=null,audio=null;
   report(.25);
-  const conversion=(from,to)=>({signal,onProgress:t=>report(from+(to-from)*Math.min(1,t/duration))});
+  // Separate output options share one input. Avoid decoding the PNG again for
+  // stills and opening each video a second time just to read the audio.
+  const thumbArgs=['-frames:v','1','-vf','scale=320:320:force_original_aspect_ratio=decrease','-q:v','3',path.join(dir,'thumb.jpg')];
   if(kind==='image'){
-   preview='image.png';await run(FF(),[...args,'-map','0:v:0','-frames:v','1','-vf',"scale=w='min(7680,iw)':h='min(7680,ih)':force_original_aspect_ratio=decrease",path.join(dir,preview)],{signal});report(.78)
+   preview='image.png';thumbnail='thumb.jpg';
+   args.push('-map','0:v:0','-frames:v','1','-vf',"scale=w='min(7680,iw)':h='min(7680,ih)':force_original_aspect_ratio=decrease",path.join(dir,preview),'-map','0:v:0',...thumbArgs);
   }else if(kind==='video'){
    // Bake the display aspect ratio into square pixels before discarding SAR.
    // Expressions use the post-autorotation frame and bound both axes to 3840.
    preview='video.mp4';let filter="scale=w='max(2,trunc(min(ih*dar,min(3840,3840*dar))/2)*2)':h='max(2,trunc(min(ih,min(3840,3840/dar))/2)*2)',setsar=1,setpts=PTS-STARTPTS";
    // Normalize HDR footage to SDR for the editor and exports.
    if(['smpte2084','arib-std-b67'].includes(v.color_transfer))filter="zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,"+filter;
-   await run(FF(),[...args,'-map','0:v:0','-an','-vf',filter,'-c:v','libx264','-preset','fast','-crf','17','-pix_fmt','yuv420p','-fps_mode','cfr','-r',String(Math.min(60,Math.max(1,rate(v.avg_frame_rate)||30))),'-movflags','+faststart','-progress','pipe:1',path.join(dir,preview)],conversion(.25,a ? .78 : .92))
+   args.push('-map','0:v:0','-an','-vf',filter,'-c:v','libx264','-preset','fast','-crf','17','-pix_fmt','yuv420p','-fps_mode','cfr','-r',String(Math.min(60,Math.max(1,rate(v.avg_frame_rate)||30))),'-movflags','+faststart',path.join(dir,preview));
   }else preview='audio.wav';
   if(a||kind==='audio'){
    audio='audio.wav';const offset=kind==='video'?numeric(a?.start_time)-numeric(v?.start_time):0;
    const filter='asetpts=PTS-STARTPTS+('+offset+')/TB,aresample=48000:async=1:first_pts=0,apad,atrim=duration='+duration;
-   await run(FF(),[...args,'-map','0:a:0','-vn','-af',filter,'-c:a','pcm_s16le','-ar','48000','-ac','2','-progress','pipe:1',path.join(dir,audio)],conversion(kind==='audio' ? .25 : .78,.92));
+   args.push('-map','0:a:0','-vn','-af',filter,'-c:a','pcm_s16le','-ar','48000','-ac','2',path.join(dir,audio));
   }
+  if(duration)args.unshift('-progress','pipe:1');
+  await run(FF(),args,{signal,background:true,onProgress:duration?t=>report(.25+.67*Math.min(1,t/duration)):undefined});
   report(.92);
-  if(kind!=='audio'){thumbnail='thumb.jpg';await run(FF(),['-y','-nostdin','-v','error','-protocol_whitelist','file,pipe','-i',path.join(dir,preview),'-frames:v','1','-vf','scale=320:320:force_original_aspect_ratio=decrease','-q:v','3',path.join(dir,thumbnail)],{signal})}
+  if(kind==='video'){thumbnail='thumb.jpg';await run(FF(),['-y','-nostdin','-v','error','-protocol_whitelist','file,pipe','-i',path.join(dir,preview),...thumbArgs],{signal,background:true})}
+  if(thumbnail&&!(await fsp.stat(path.join(dir,thumbnail))).size)throw Error('Miniature invalide');
   report(.95);
   const normalized=await probe(path.join(dir,preview),signal),nv=normalized.streams.find(s=>s.codec_type==='video');
   const asset={id,name:path.basename(input),kind,original,preview,audio,thumbnail,duration:kind==='image'?0:duration,width:nv?.width||0,height:nv?.height||0,sourceWidth:v?.width||0,sourceHeight:v?.height||0,fps:rate(nv?.avg_frame_rate),codec:heic?'heic':v?.codec_name||a?.codec_name,bytes:stat.size,createdAt:new Date().toISOString(),hdrConverted:['smpte2084','arib-std-b67'].includes(v?.color_transfer)};
